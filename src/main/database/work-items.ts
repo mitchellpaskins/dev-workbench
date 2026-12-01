@@ -90,6 +90,7 @@ export function openWorkItems(filename: string) {
     throw error
   }
   const select = db.prepare('SELECT document FROM work_items ORDER BY updated_at DESC, id')
+  const find = db.prepare('SELECT document FROM work_items WHERE id = ?')
   const getVersion = db.prepare('SELECT document FROM work_items WHERE id = ? AND updated_at = ?')
   const insert = db.prepare('INSERT INTO work_items (id, updated_at, document) VALUES (?, ?, ?)')
   const replace = db.prepare('UPDATE work_items SET updated_at = ?, document = ? WHERE id = ? AND updated_at = ?')
@@ -111,16 +112,40 @@ export function openWorkItems(filename: string) {
     FROM work_items, json_each(document, '$.conversations') AS link
     WHERE json_extract(link.value, '$.scope') = 'local' ORDER BY id
   `)
+  const ticketHasChat = db.prepare(`
+    SELECT 1 FROM work_items WHERE json_extract(document, '$.asana.scope') = ?
+      AND json_extract(document, '$.asana.id') = ? AND json_array_length(document, '$.conversations') > 0
+    LIMIT 1
+  `)
+  const linkInitialChat = db.prepare(`
+    UPDATE work_items SET updated_at = ?, document = ?
+    WHERE id = ? AND updated_at = ?
+      AND NOT EXISTS (
+        SELECT 1 FROM organisation_entries
+        WHERE kind = 'work-item' AND scope = 'local' AND id = work_items.id AND archived_at IS NOT NULL
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM work_items AS sibling
+        WHERE json_extract(sibling.document, '$.asana.scope') = ?
+          AND json_extract(sibling.document, '$.asana.id') = ?
+          AND json_array_length(sibling.document, '$.conversations') > 0
+      )
+  `)
   const organisation = openOrganisation(db)
   return {
     prompts: openPrompts(db),
     codexWatches: openCodexWatches(db),
     organise: organisation.command,
     isArchived: organisation.isArchived,
+    ticketHasChat: ({ scope, id }: NonNullable<WorkItem['asana']>) => Boolean(ticketHasChat.get(scope, id)),
     linkedCodexIds: () => linkedCodex.all().map(({ id }) => String(id)),
     checklist: openChecklist(db),
     list(): WorkItem[] {
       return select.all().map(({ document }) => decodeWorkItem(document))
+    },
+    find(id: string): WorkItem | null {
+      const row = find.get(id)
+      return row ? decodeWorkItem(row.document) : null
     },
     save(input: WorkItem) {
       const item = workItem.parse(input)
@@ -140,6 +165,14 @@ export function openWorkItems(filename: string) {
       const item = workItem.parse({ ...draft, id, createdAt, updatedAt })
       const updated = replace.run(updatedAt, JSON.stringify(item), id, previous.updatedAt)
       return updated.changes === 1 ? item : null
+    },
+    linkInitialChat(previous: WorkItem, id: string): WorkItem | null {
+      if (!previous.asana || previous.conversations.length) return null
+      const updatedAt = new Date(Math.max(Date.now(), Date.parse(previous.updatedAt) + 1)).toISOString()
+      const item = workItem.parse({ ...previous, updatedAt, conversations: [{ scope: 'local', id, role: 'investigation' }] })
+      const result = linkInitialChat.run(updatedAt, JSON.stringify(item), item.id, previous.updatedAt,
+        previous.asana.scope, previous.asana.id)
+      return result.changes === 1 ? item : null
     },
     remove(previous: WorkItemVersion): boolean {
       return remove.run(previous.id, previous.updatedAt).changes === 1

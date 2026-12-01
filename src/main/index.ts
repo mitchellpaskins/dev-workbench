@@ -2,6 +2,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, clipboard, Notification, shell } from 'electron'
+import { ingestWorkItem } from './application/ingest'
 import { readOverview } from './application/overview'
 import { openAsanaStore } from './database/asana'
 import { openWorkItems } from './database/work-items'
@@ -182,6 +183,7 @@ app.whenReady().then(async () => {
       if (mode === 'demo' || !db.readPreferences().codexReadLocal) return null
       return await desktop.adapter(true).history?.(id) ?? null
     },
+    codexIngest: ingestWorkItem(db, directCodex),
     codexSend: ({ id, text }) => {
       const localId = id.toLowerCase()
       if (isArchivedCodex(localId)) return Promise.resolve({ status: 'unavailable' })

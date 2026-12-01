@@ -8,7 +8,7 @@ import { OpenConversation } from '../codex/desktop'
 import { sourceRef, useOrganisation } from '../organisation/organisation'
 import { OrganisationControls } from '../organisation/Sections'
 import { sameRef } from '../work-items/work-items'
-import { AsanaPromptActions } from './PromptActions'
+import { ChatPromptActions } from '../prompts/ChatActions'
 import { asanaCall, asanaDataKey, taskKey, useAsanaTask } from './queries'
 
 const dated = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
@@ -71,10 +71,9 @@ export function TaskPanel({ refValue, summary, live, demo, snapshot, onOpenConve
         </>}
       </section>
       {displayed && <>
-        <AsanaPromptActions task={displayed} snapshot={snapshot} />
         <TaskRelationships task={displayed} live={live} open={onOpenRelated} />
         <Checklist owner={{ kind: 'asana', ...refValue }} />
-        <WorkItemLink task={displayed} items={snapshot.workItems} codex={snapshot.codex} onLinked={onLinked}
+        <WorkItemLink task={displayed} snapshot={snapshot} onLinked={onLinked}
           onOpen={onOpenItem} onOpenConversation={onOpenConversation} />
       </>}
       {live && task.data && (
@@ -134,14 +133,14 @@ function TaskRelationships({ task, live, open }: { task: AsanaTask; live: boolea
   </section>
 }
 
-function WorkItemLink({ task, items, codex, onLinked, onOpen, onOpenConversation }: {
+function WorkItemLink({ task, snapshot, onLinked, onOpen, onOpenConversation }: {
   task: AsanaTask
-  items: WorkItem[]
+  snapshot: WorkbenchSnapshot
   onLinked: (item: WorkItem) => void
   onOpen: (id: string) => void
-  codex: WorkbenchSnapshot['codex']
   onOpenConversation: (ref: ExternalRef) => void
 }) {
+  const { workItems: items, codex } = snapshot
   const [selected, setSelected] = useState('')
   const [chatKey, setChatKey] = useState('')
   const [role, setRole] = useState<(typeof conversationRole.options)[number] | ''>('')
@@ -203,6 +202,8 @@ function WorkItemLink({ task, items, codex, onLinked, onOpen, onOpenConversation
             </button>}
             <OpenConversation reference={entry} available={codex.capabilities.openInDesktop === 'available'} />
           </div>
+          {!archived && <ChatPromptActions chat={entry} title={conversation?.title || entry.id} ticket={task}
+            item={linked.find((work) => work.conversations.some((ref) => sameRef(ref, entry)))} snapshot={snapshot} />}
         </li>
       })}</ul>}
       {candidatesForChat.length > 0 && <>

@@ -166,6 +166,10 @@ export function asanaClient(api: ReturnType<AsanaHttp['using']>) {
         .map((row) => summary(row, scope))
     },
     get,
+    async resolveTask(id: string) {
+      const raw = await api.one('tasks/' + id, idOnly.extend({ workspace: idOnly.nullish() }), { opt_fields: 'gid,workspace.gid' })
+      return raw.gid === id && raw.workspace ? { id, scope: raw.workspace.gid } : null
+    },
     async subtasks(ref: AsanaRef) {
       await get(ref)
       const children = await api.all('tasks/' + ref.id + '/subtasks', named.extend({

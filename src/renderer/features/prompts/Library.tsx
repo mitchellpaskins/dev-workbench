@@ -207,5 +207,3 @@ function TemplateEditor({ template, position, count, refresh, choose, useTemplat
 }
 
 class StaleTemplate extends Error {}
-
-export { matches as matchesPrompt }

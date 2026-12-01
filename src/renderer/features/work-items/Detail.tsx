@@ -9,16 +9,19 @@ import { Checklist } from '../checklist/Checklist'
 import { useCodexWatchAction } from '../codex/tracking'
 import { workActivity, WorkActivityDots } from './activity'
 import { OpenConversation } from '../codex/desktop'
-import { PromptToolbar } from '../prompts/Toolbar'
+import { ChatPromptActions } from '../prompts/ChatActions'
+import { AttachAsana } from './AttachAsana'
+import { Ingest } from './Ingest'
 import { sameRef } from './work-items'
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const activityDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 const formatDue = (iso: string) => date.format(new Date(iso))
 
-export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches, linkedActivity }: {
+export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches, linkedActivity, onUpdated }: {
   item: WorkItem; snapshot: WorkbenchSnapshot; edit: () => void; manageAsana: (ref: AsanaRef) => void
   browseCodex: (ref: ExternalRef) => void; watches: CodexWatch[]
+  onUpdated: (item: WorkItem) => void
   linkedActivity: Map<string, LinkedCodexActivity>
 }) {
   const organisation = useOrganisation()
@@ -42,7 +45,10 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
       <header className="detail-heading">
         <div className="detail-title-row">
           <p className="eyebrow">{item.asana?.id ?? 'Independent work'}</p>
-          <button type="button" className="action" onClick={edit}>Edit</button>
+          <div className="button-group">
+            <Ingest item={item} ticket={ticket} snapshot={snapshot} onUpdated={onUpdated} />
+            <button type="button" className="action" onClick={edit}>Edit</button>
+          </div>
         </div>
         <h2>{ticket?.title || item.title}</h2>
         <p className="muted">Updated {activityDate.format(new Date(item.updatedAt))}</p>
@@ -51,10 +57,10 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
         </ul>}
       </header>
       <OrganisationControls reference={workRef(item.id)} priorityReference={workPriorityRef(item)} title={ticket?.title || item.title} />
-      <PromptToolbar item={item} snapshot={snapshot} ticket={ticket} />
       <details open>
         <summary>Asana ticket</summary>
         <p>{ticket ? [ticket.project, ticket.status, ticket.dueOn && `Due ${formatDue(ticket.dueOn)}`].filter(Boolean).join(' · ') : item.asana ? item.asana.scope + ' / ' + item.asana.id : 'No linked ticket'}</p>
+        {!item.asana && <AttachAsana item={item} onUpdated={onUpdated} />}
         {reference.success && (asanaLive || ticket) && <button type="button" className="action linked-asana" onClick={() => manageAsana(reference.data)}>View Asana task</button>}
       </details>
       <details open>
@@ -77,6 +83,7 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
                 <OpenConversation reference={link} available={snapshot.codex.capabilities.openInDesktop === 'available'} />
                 {(data || archived) && <button type="button" className="action" onClick={() => browseCodex(link)}>View in Workbench</button>}
               </div>
+              {!archived && <ChatPromptActions chat={link} title={data?.title || link.id} item={item} ticket={ticket} snapshot={snapshot} />}
             </li>
           ))}</ul>
         ) : <p>No linked conversations</p>}

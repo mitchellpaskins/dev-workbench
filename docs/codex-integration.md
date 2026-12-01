@@ -44,6 +44,8 @@ Workbench accepts `WORKBENCH_CODEX_APP_SERVER` as an explicit local WebSocket en
 
 The disposable probe used two independent clients on the same loopback App Server. The owner observed completion with the same turn ID returned to Workbench, and saved history contained one matching user message. The adapter reported busy and unknown destinations without starting another turn. The installed Desktop integration did not furnish a verified shared endpoint for its live chats, so those chats still use draft handoff.
 
+**Ingest** is a separate Work item action for an Asana ticket with no linked chats. Workbench requests a persistent chat with `thread/start`, saves its returned ID under the work item, and sends the intake prompt via `turn/start`. An optimistic version check and an atomic ticket-level guard protect the link. An ambiguous initial turn leaves the chat linked. The disposable probe verified the prompt and reply on the exact returned chat ID.
+
 ## Linked work item activity
 
 When local discovery is enabled, linked chats are tracked from first observation. Recent unmatched root turn starts appear as **Pending** and clear after 15 minutes without saved activity. A new saved completion appears as **Unread response**. A failure or interruption appears as **Needs attention** until marked as read. These signals come from saved records. Current approval requests and authoritative running status remain in Codex Desktop.

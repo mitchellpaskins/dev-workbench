@@ -18,7 +18,7 @@ test('starts in local mode with a narrow renderer bridge and disconnected provid
       bridge: Object.keys(window.workbench).sort(),
       hasNode: 'require' in window
     }))).toEqual({ bridge: [
-      'asana', 'checklist', 'codexHandoff', 'codexHistory', 'codexSend', 'codexTracking', 'copyCodexText', 'listPrompts', 'movePrompt', 'organisation', 'overview', 'removePrompt',
+      'asana', 'checklist', 'codexHandoff', 'codexHistory', 'codexIngest', 'codexSend', 'codexTracking', 'copyCodexText', 'listPrompts', 'movePrompt', 'organisation', 'overview', 'removePrompt',
       'removeWorkItem', 'savePreferences', 'savePrompt', 'saveWorkItem'
     ], hasNode: false })
     await page.getByRole('button', { name: 'Integrations' }).click()

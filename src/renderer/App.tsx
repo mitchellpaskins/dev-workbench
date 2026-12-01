@@ -310,7 +310,8 @@ export function App() {
                   setAsanaFocus(ref)
                   show('asana')
                 }}
-                browseCodex={openConversation} watches={watches} linkedActivity={linkedActivity} />
+                browseCodex={openConversation} watches={watches} linkedActivity={linkedActivity}
+                onUpdated={(item) => updateItems(item.id, item)} />
             </>}
           </div>
         )}

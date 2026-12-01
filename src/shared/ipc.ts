@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { asanaRequest, type AsanaReply, type AsanaRequest } from './asana'
-import type { CodexSendInput, CodexSendReply } from './codex-send'
+import type { CodexIngestInput, CodexIngestReply, CodexSendInput, CodexSendReply } from './codex-send'
 import type { ChecklistRequest, checklistReply } from './checklist'
 import type { OrganisationRequest, OrganisationSnapshot } from './organisation'
 import { codexTrackingRequest, type CodexTrackingReply, type CodexTrackingRequest } from './codex-tracking'
@@ -97,6 +97,7 @@ export interface WorkbenchBridge {
   removePrompt(previous: z.infer<typeof version>): Promise<boolean>
   movePrompt(input: z.infer<typeof movePromptInput>): Promise<boolean>
   codexHistory(id: string): Promise<z.infer<typeof codexHistoryResponse>>
+  codexIngest(input: CodexIngestInput): Promise<CodexIngestReply>
   codexSend(input: CodexSendInput): Promise<CodexSendReply>
   codexHandoff(target: CodexHandoff): Promise<CodexHandoffResult>
   codexTracking(request: CodexTrackingRequest): Promise<CodexTrackingReply>

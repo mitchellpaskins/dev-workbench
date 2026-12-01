@@ -3,6 +3,19 @@ import { asanaTask } from './domain'
 
 export const asanaGid = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/)
 export const asanaRef = z.strictObject({ scope: asanaGid, id: asanaGid })
+export function asanaTaskIdFromUrl(value: string): string | null {
+  try {
+    const url = new URL(value.trim())
+    if (url.origin !== 'https://app.asana.com' || url.username || url.password) return null
+    const path = url.pathname.replace(/\/$/, '')
+    const match = /^\/0\/[0-9]+\/([0-9]{1,128})(?:\/(?:f|focus))?$/.exec(path)
+      ?? /^\/1\/[0-9]+(?:\/project\/[0-9]+)?\/task\/([0-9]{1,128})(?:\/focus)?$/.exec(path)
+    return match?.[1] ?? null
+  } catch {
+    return null
+  }
+}
+
 export const asanaNamed = z.strictObject({ gid: asanaGid, name: z.string() })
 export const asanaAccount = z.strictObject({
   user: asanaNamed,
@@ -61,6 +74,7 @@ export const asanaRequest = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('clear') }),
   z.strictObject({ action: z.literal('refresh') }),
   z.strictObject({ action: z.literal('select'), scopes: z.array(asanaGid) }),
+  z.strictObject({ action: z.literal('resolveTaskLink'), url: z.string().trim().min(1).max(4096) }),
   z.strictObject({ action: z.literal('task'), ref: asanaRef }),
   z.strictObject({ action: z.literal('openTask'), ref: asanaRef }),
   z.strictObject({ action: z.literal('subtasks'), ref: asanaRef }),
@@ -74,6 +88,7 @@ export type AsanaRequest = z.infer<typeof asanaRequest>
 
 export const asanaReply = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('connection'), value: asanaConnection }),
+  z.strictObject({ kind: z.literal('taskRef'), value: asanaRef }),
   z.strictObject({ kind: z.literal('task'), value: asanaTaskDetail }),
   z.strictObject({ kind: z.literal('subtasks'), value: z.array(asanaNamed) }),
   z.strictObject({ kind: z.literal('comments'), value: z.array(asanaComment) }),

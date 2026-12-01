@@ -23,3 +23,5 @@ The cache stores the scoped parent reference and its title when available. The t
 ## Verification
 
 The integration tests use an isolated SQLite store, a synthetic token vault and a simulated Asana API. The Electron tests exercise the local cache, filters, connection affordance, work item links, and task actions with fixture replies. The live smoke test starts after the user creates an allowed token and selects a workspace in Workbench.
+
+Pasting a task link in the work item inspector resolves its task ID against Asana’s fixed task endpoint. The returned workspace ID determines the scoped link. Older project-context and current task permalinks both work for selected workspaces. [Get a task](https://developers.asana.com/reference/gettask)

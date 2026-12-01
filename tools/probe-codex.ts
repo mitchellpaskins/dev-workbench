@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { execFile, execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -30,6 +31,7 @@ const threadSchema = z.object({
 const prompt = 'Reply with the fixed disposable fixture.'
 const reply = 'Disposable Workbench fixture'
 const queuedPrompt = 'Use the disposable Workbench queued prompt fixture.'
+const intakePrompt = 'Intake the disposable Workbench ticket.'
 const submittedPrompt = 'Read the disposable fixture from the Workbench direct send test.'
 const failedPrompt = 'Exercise the fixture error.'
 const waitingPrompt = 'Hold this disposable turn for interruption.'
@@ -242,6 +244,23 @@ stream_idle_timeout_ms = 3000
     assert.equal((await observer.list()).some((thread) => thread.ref.id === stored.id), false)
     assert.ok(await savedOutcome(), 'No recorded outcome found in the archived rollout')
     assert.ok((await observer.history(stored.id))?.messages.length)
+
+    const stamp = new Date().toISOString()
+    const intake = await sender.startLinked(intakePrompt, cwd, (id) => ({
+      id: randomUUID(), title: 'Disposable intake', asana: { scope: 'test', id: 'test' },
+      conversations: [{ scope: 'local', id, role: 'investigation' }],
+      notes: '', todoist: [], repository: null, pullRequests: [], tags: [], display: {}, createdAt: stamp, updatedAt: stamp
+    }))
+    assert.equal(intake.status, 'linked')
+    assert.equal(intake.delivery, 'sent')
+    const intakeId = intake.item.conversations[0].id
+    for (let attempt = 0; ; attempt++) {
+      const history = await observer.history(intakeId)
+      if (history?.messages.some(({ role, text }) => role === 'user' && text === intakePrompt) &&
+        history.messages.some(({ role, text }) => role === 'assistant' && text === reply)) break
+      if (attempt === 50) throw new Error('Intake prompt and reply were not recorded on the newly linked chat')
+      await delay(40)
+    }
     console.log(JSON.stringify({
       initialized: true,
       emptyBeforeStart: true,
@@ -255,6 +274,7 @@ stream_idle_timeout_ms = 3000
       recordedOutcomesVerified: true,
       archivedActivityVerified: true,
       directSendObservedByOwningClient: true,
+      createdChatIdLinkedAndIntakeRecorded: true,
       busyAndUnknownDestinationsRejected: true,
       separateQueueCommand: queue,
       ownerReceivedWithoutAnotherTurn,

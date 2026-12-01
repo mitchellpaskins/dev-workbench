@@ -482,3 +482,8 @@ main > .empty { padding-inline: 20px; }
   .app[data-theme="system"] .work-row[data-work-activity="unread"] { --activity-bg: #243f58; }
   .app[data-theme="system"] .work-row[data-work-activity="attention"] { --activity-bg: #512f20; }
 }
+
+.asana-attach { display: grid; gap: 6px; }
+.asana-attach label { display: grid; gap: 4px; }
+.asana-attach button { justify-self: start; }
+.chat-prompt-actions { margin-block-start: 6px; }

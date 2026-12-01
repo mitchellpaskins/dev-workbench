@@ -1,4 +1,4 @@
-import type { AsanaAccount, AsanaConnection, AsanaRef, AsanaReply, AsanaRequest } from '../../../shared/asana'
+import { asanaTaskIdFromUrl, type AsanaAccount, type AsanaConnection, type AsanaRef, type AsanaReply, type AsanaRequest } from '../../../shared/asana'
 import type { AsanaTask } from '../../../shared/domain'
 import type { AsanaStore } from '../../database/asana'
 import type { AsanaAdapter } from '../ports'
@@ -194,6 +194,17 @@ export function asanaService({
           const link = store.tasks().find(({ ref }) => ref.scope === request.ref.scope && ref.id === request.ref.id)
           await openExternal(taskPermalink(request.ref.id, link?.url))
           return done
+        }
+        case 'resolveTaskLink': {
+          const id = asanaTaskIdFromUrl(request.url)
+          if (!id) throw new AsanaError('Paste a link directly to an Asana task or subtask.')
+          const { account } = store.get()
+          if (!account) throw new AsanaError('Connect Asana in My Asana tasks to look up this link.')
+          const client = await getClient(account)
+          const ref = await client.resolveTask(id)
+          if (!ref) throw new AsanaError('Asana could not identify the workspace for this task.')
+          if (!store.get().account?.selected.includes(ref.scope)) throw new AsanaError('Select the task’s workspace in Asana settings.')
+          return { kind: 'taskRef', value: ref }
         }
         case 'task': {
           const { client } = await onTask(request.ref)

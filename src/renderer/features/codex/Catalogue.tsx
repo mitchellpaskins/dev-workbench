@@ -6,6 +6,7 @@ import { codexOutcomeLabels, type CodexWatch, type LinkedCodexActivity } from '.
 import type { WorkbenchSnapshot } from '../../../shared/ipc'
 import { OrganisationControls, PrioritySections } from '../organisation/Sections'
 import { refKey, sourceRef, useOrganisation } from '../organisation/organisation'
+import { ChatPromptActions } from '../prompts/ChatActions'
 import { sameRef } from '../work-items/work-items'
 import { RecordedResult, useCodexWatchAction } from './tracking'
 import { CopyCodexText, OpenConversation } from './desktop'
@@ -218,6 +219,8 @@ function ConversationDetail({ conversation, snapshot, onLinked, watch, linked: a
         {conversation.ref.scope === 'local' && <CopyCodexText
           text={'codex://threads/' + conversation.ref.id} label="Copy conversation link" success="Link copied." />}
       </div>
+      <ChatPromptActions chat={conversation.ref} title={conversation.title || conversation.ref.id}
+        item={linkedItems[0]} snapshot={snapshot} />
       {snapshot.preferences.codexReadLocal && conversation.ref.scope === 'local' &&
         <RecordedResult id={conversation.ref.id} watch={watch} linked={activity} />}
       <section className="conversation-link" aria-labelledby="conversation-link-heading">

@@ -163,22 +163,22 @@ test('manages templates and hands off only the explicitly selected Codex destina
 
     await page.getByRole('button', { name: /Work items/ }).click()
     const inspector = page.getByRole('complementary', { name: 'Work item details' })
-    await inspector.getByRole('button', { name: 'Choose a prompt' }).click()
+    const chat = inspector.getByRole('group', { name: 'Prompts for ' + threadId })
+    await expect(inspector.getByRole('button', { name: 'Ingest', exact: true })).toHaveCount(0)
+    await expect(inspector.getByRole('button', { name: 'Audit checkout' })).toHaveCount(0)
+    await chat.getByRole('button', { name: 'Choose a prompt' }).click()
     const picker = page.getByRole('dialog', { name: 'Prepare a Codex prompt' })
     await picker.getByLabel('Prompt template').selectOption({ label: 'Prepare a handover' })
     const handover = page.getByRole('dialog', { name: 'Prepare a handover' })
     await expect(handover.getByLabel('Prompt draft')).toHaveValue(new RegExp(demoWorkItems[1].notes))
-    await expect(handover.getByLabel('Destination').locator('option:checked')).toHaveText(threadId + ' · review')
+    await expect(handover.getByText('Chat · ' + threadId)).toBeVisible()
+    await expect(handover.getByLabel('Destination')).toHaveCount(0)
     await handover.getByRole('button', { name: 'Send to Codex' }).click()
     await expect(handover.getByRole('status')).toHaveText(/Sent to Codex/)
-    await handover.getByRole('button', { name: 'Close' }).click()
+    expect(await application.evaluate(() => Reflect.get(globalThis, 'workbenchSentPrompts').at(-1)?.id)).toBe(threadId)
 
-    await inspector.getByRole('button', { name: 'Audit checkout' }).click()
+    await handover.getByLabel('Prompt template').selectOption({ label: 'Audit checkout' })
     const composer = page.getByRole('dialog', { name: 'Audit checkout' })
-    await expect(composer.getByLabel('Destination').locator('option:checked')).toHaveText(threadId + ' · review')
-    await expect(composer.getByRole('button', { name: 'Open new draft in Codex' })).toHaveCount(0)
-    await expect(composer.getByLabel('Prompt draft')).toHaveCount(0)
-    await composer.getByRole('button', { name: 'Show draft' }).click()
     await expect(composer.getByLabel('Prompt draft')).toHaveValue(
       'Inspect ' + demoWorkItems[1].title + ' on main. Read {{ticket.description}} first.'
     )
@@ -188,9 +188,22 @@ test('manages templates and hands off only the explicitly selected Codex destina
       .toBe('Inspect ' + demoWorkItems[1].title + ' on main. Read {{ticket.description}} first.')
     await composer.getByRole('button', { name: 'Open selected conversation' }).click()
     await expect(composer.getByText('Opened in Codex Desktop.')).toBeVisible()
+    await composer.getByRole('button', { name: 'Close' }).click()
 
+    await chat.getByRole('button', { name: 'Deliberate and update' }).click()
+    const update = page.getByRole('dialog', { name: 'Deliberate and update' })
+    await expect(update.getByLabel('Prompt draft')).toHaveValue(/progress update for this work item/)
+    await expect(update.getByLabel('Prompt template')).toHaveCount(0)
+    await expect(update.getByText('Chat · ' + threadId)).toBeVisible()
+    await update.getByRole('button', { name: 'Close' }).click()
+
+    await page.getByRole('button', { name: 'Prompt library' }).click()
+    await list.getByRole('button', { name: /Audit checkout/ }).click()
+    await editor.getByRole('button', { name: 'Use template' }).click()
+    await composer.getByLabel('Work item context').selectOption(demoWorkItems[1].id)
     await composer.getByLabel('Destination').selectOption('new')
     await expect(composer.getByRole('button', { name: 'Open new draft in Codex' })).toBeDisabled()
+    await composer.getByRole('button', { name: 'Show draft' }).click()
     await composer.getByLabel('Prompt draft').fill('Inspect retries & tests.\nThen report findings.')
     await composer.getByRole('button', { name: 'Open new draft in Codex' }).click()
     await expect(composer.getByText('Draft handed to Codex Desktop for your review.')).toBeVisible()
@@ -201,23 +214,50 @@ test('manages templates and hands off only the explicitly selected Codex destina
     expect(draft.pathname).toBe('/new')
     expect(draft.searchParams.get('prompt')).toBe('Inspect retries & tests.\nThen report findings.')
     expect(draft.searchParams.get('path')).toBe(profile)
-
     await composer.getByRole('button', { name: 'Close' }).click()
-    await inspector.getByRole('button', { name: 'Browse prompts' }).click()
-    await inspector.getByRole('searchbox', { name: 'Search all prompts' }).fill('handover')
-    await inspector.getByRole('button', { name: /Prepare a handover/ }).click()
-    await expect(page.getByRole('dialog', { name: 'Prepare a handover' }).getByLabel('Prompt draft'))
-      .toHaveValue(new RegExp(demoWorkItems[1].notes))
-    await handover.getByRole('button', { name: 'Close' }).click()
 
+    await page.getByRole('button', { name: /Work items/ }).click()
     await page.getByRole('region', { name: 'Work item list' }).getByRole('button', { name: /Harden checkout retry/ }).click()
-    await inspector.getByRole('button', { name: 'Deliberate and update' }).click()
-    const update = page.getByRole('dialog', { name: 'Deliberate and update' })
-    await expect(update.getByLabel('Prompt draft')).toHaveValue(/progress update for this work item[\s\S]*Harden checkout retry behaviour/)
-    await expect(update.getByLabel('Prompt draft')).toHaveValue(new RegExp(demoWorkItems[0].notes))
-    await expect(update.getByLabel('Destination').locator('option')).toHaveCount(1)
-    await expect(update.getByRole('button', { name: 'Open new draft in Codex' })).toBeEnabled()
-    await expect(update.getByRole('button', { name: 'Send to Codex' })).toHaveCount(0)
+    await expect(inspector.getByRole('button', { name: 'Ingest', exact: true })).toHaveCount(0)
+    await expect(inspector.getByRole('button', { name: 'Choose a prompt' })).toHaveCount(0)
+    await expect(inspector.getByRole('button', { name: 'Link Asana task' })).toBeDisabled()
+
+    const newId = '0196893b-d991-741e-96bf-a95291bb9d79'
+    const ticketLink = 'https://app.asana.com/1/100/task/600'
+    await application.evaluate(({ ipcMain }, { filename, link, chatId }) => {
+      ipcMain.removeHandler('workbench:asana')
+      ipcMain.handle('workbench:asana', (_event, request: { action: string; url?: string }) =>
+        request.action === 'resolveTaskLink' && request.url === link ? { kind: 'taskRef', value: { id: '600', scope: '100' } }
+          : { kind: 'error', value: 'Fixture only resolves the task link.' })
+      ipcMain.removeHandler('workbench:codex-ingest')
+      ipcMain.handle('workbench:codex-ingest', (_event, request: { itemId: string; updatedAt: string; text: string }) => {
+        Reflect.set(globalThis, 'workbenchIngestedText', request.text)
+        const sqlite = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite')
+        const store = new sqlite.DatabaseSync(filename)
+        try {
+          const row = store.prepare('SELECT document FROM work_items WHERE id = ? AND updated_at = ?').get(request.itemId, request.updatedAt)
+          const item = JSON.parse(String(row?.document))
+          item.conversations = [{ scope: 'local', id: chatId, role: 'investigation' }]
+          item.updatedAt = new Date().toISOString()
+          store.prepare('UPDATE work_items SET document = ?, updated_at = ? WHERE id = ?')
+            .run(JSON.stringify(item), item.updatedAt, request.itemId)
+          return { status: 'linked', item, delivery: 'sent' }
+        } finally {
+          store.close()
+        }
+      })
+    }, { filename: join(profile, 'workbench.sqlite'), link: ticketLink, chatId: newId })
+    await inspector.getByLabel('Asana task link').fill(ticketLink)
+    await inspector.getByRole('button', { name: 'Link Asana task' }).click()
+    await expect(inspector.getByText('100 / 600')).toBeVisible()
+    await inspector.getByRole('button', { name: 'Ingest', exact: true }).click()
+    const ingest = page.getByRole('dialog', { name: 'Ingest', exact: true })
+    await expect(ingest.getByLabel('Prompt draft')).toHaveValue(/propose a checklist of jobs/)
+    await ingest.getByRole('button', { name: 'Create and link chat' }).click()
+    await expect(ingest.getByRole('status')).toHaveText('Chat linked. Codex started the intake turn.')
+    await ingest.getByRole('button', { name: 'Close' }).click()
+    await expect(inspector.getByRole('group', { name: 'Prompts for ' + newId })).toBeVisible()
+    await expect(inspector.getByRole('button', { name: 'Ingest', exact: true })).toHaveCount(0)
   } finally {
     await application?.close()
     await rm(profile, { recursive: true, force: true })

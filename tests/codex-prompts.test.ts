@@ -3,10 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
+import { ingestWorkItem } from '../src/main/application/ingest'
 import { openWorkItems } from '../src/main/database/work-items'
 import { localAppServerUrl } from '../src/main/integrations/codex/app-server'
 import { codexDirectSend } from '../src/main/integrations/codex/send'
-import { codexSendRequest } from '../src/shared/codex-send'
+import { codexSendRequest, type CodexIngestReply } from '../src/shared/codex-send'
 import { codexDesktop } from '../src/main/integrations/codex/desktop'
 import { localCodexFiles } from '../src/main/integrations/codex/local'
 import { demoWorkItems } from '../src/main/integrations/demo'
@@ -76,6 +77,38 @@ describe('prompt library', () => {
 })
 
 describe('Codex desktop integration', () => {
+  it('links the created chat before submitting intake and blocks duplicate ingests for the same ticket', async () => {
+    const db = openWorkItems(':memory:')
+    const item = { ...demoWorkItems[0], conversations: [] }
+    const companion = { ...demoWorkItems[1], asana: item.asana }
+    const request = { itemId: item.id, updatedAt: item.updatedAt, text: 'Triage the fixture', useRepository: false }
+    let release = () => {}
+    const released = new Promise<void>((resolve) => { release = resolve })
+    const startLinked = vi.fn<ReturnType<typeof codexDirectSend>['startLinked']>(
+      async (_text, _cwd, link): Promise<CodexIngestReply> => {
+        await released
+        const linked = link(threadId)
+        expect(db.find(item.id)?.conversations).toEqual([{ scope: 'local', id: threadId, role: 'investigation' }])
+        return linked ? { status: 'linked', item: linked, delivery: 'unconfirmed' } : { status: 'conflict' }
+      })
+    try {
+      db.save(item)
+      db.save(companion)
+      const ingest = ingestWorkItem(db, { configured: true, startLinked })
+      const existing = await ingest({ ...request, itemId: '0196893b-d991-741e-96bf-a95291bb9d68' })
+      expect(existing).toEqual({ status: 'ineligible' })
+      const first = ingest(request)
+      expect(await ingest({ ...request, itemId: companion.id, updatedAt: companion.updatedAt })).toEqual({ status: 'busy' })
+      release()
+      expect(await first).toMatchObject({ status: 'linked', delivery: 'unconfirmed' })
+      expect(await ingest({ ...request, itemId: companion.id, updatedAt: companion.updatedAt })).toEqual({ status: 'ineligible' })
+      expect(db.linkInitialChat(companion, '0196893b-d991-741e-96bf-a95291bbd79')).toBeNull()
+      expect(startLinked).toHaveBeenCalledTimes(1)
+    } finally {
+      db.close()
+    }
+  })
+
   it('keeps direct send scoped to explicitly configured local connections and thread UUIDs', async () => {
     expect(localAppServerUrl('ws://127.0.0.1:4500')).toBe('ws://127.0.0.1:4500/')
     for (const invalid of ['ws://example.invalid:4500', 'ws://127.0.0.1:4500/elsewhere', 'ws://a:b@127.0.0.1:4500', 'ws://127.0.0.1:4500/?secret=fixture']) {

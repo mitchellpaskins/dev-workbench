@@ -22,6 +22,7 @@ export function codexDesktop(home: string, available: () => boolean, openExterna
             : { state: 'disconnected', detail: 'No registered Codex Desktop link handler.' },
         capabilities: {
           ...unavailableCodexCapabilities,
+          create: directSendConfigured ? 'available' : 'unavailable',
           submit: directSendConfigured ? 'available' : 'unavailable',
           openInDesktop: handoff,
           newDraft: handoff,

@@ -78,9 +78,7 @@ test('filters cached Asana work and manages a task with simulated provider repli
     }
     const connection: AsanaConnection = { account, syncing: false, mode: 'local', cachedCount: 2, canConnect: true }
 
-    await application.evaluate(({ ipcMain, app, shell }, { initial, child, connection, nextSection, statusNext, statusStarting }) => {
-      app.getApplicationNameForProtocol = () => 'Synthetic Codex handler'
-      shell.openExternal = async (url) => { Reflect.set(globalThis, 'asanaPromptHandoff', url) }
+    await application.evaluate(({ ipcMain }, { initial, child, connection, nextSection, statusNext, statusStarting }) => {
       const comments = [{
         gid: '700', author: 'Fixture reviewer', text: 'Fixture earlier comment.', createdAt: new Date().toISOString()
       }]
@@ -137,34 +135,8 @@ test('filters cached Asana work and manages a task with simulated provider repli
     await expect(detail.getByText('A fixture description.')).toBeVisible()
     await expect(detail.getByText('Verify both paths.')).toBeVisible()
 
-    const prompts = detail.getByRole('region', { name: 'Codex prompts' })
-    for (const [name, instruction] of [
-      ['Ingest', /propose a checklist of jobs/],
-      ['Review', /actionable findings with evidence/],
-      ['Deliberate and update', /Draft a concise Asana progress update/]
-    ] as const) {
-      await prompts.getByRole('button', { name, exact: true }).click()
-      const action = page.getByRole('dialog', { name, exact: true })
-      const draft = action.getByLabel('Prompt draft')
-      await expect(draft).toHaveValue(instruction)
-      await expect(draft).toHaveValue(/Validate retrieval windows[\s\S]*fixture description[\s\S]*Verify both paths/)
-      await expect(action.getByLabel('Destination').locator('option')).toHaveCount(1)
-      await expect(action.getByLabel('Prompt template')).toHaveCount(0)
-      if (name === 'Ingest') {
-        await action.getByRole('button', { name: 'Open new draft in Codex' }).click()
-        await expect(action.getByText('Draft handed to Codex Desktop for your review.')).toBeVisible()
-        const url = await application.evaluate(() => Reflect.get(globalThis, 'asanaPromptHandoff'))
-        expect(new URL(url).searchParams.get('prompt')).toBe(await draft.inputValue())
-      }
-      await action.getByRole('button', { name: 'Close' }).click()
-    }
-
-    await prompts.getByRole('button', { name: 'Choose a prompt' }).click()
-    const picker = page.getByRole('dialog', { name: 'Prepare a Codex prompt' })
-    await picker.getByLabel('Prompt template').selectOption({ label: 'Investigate this ticket' })
-    const investigation = page.getByRole('dialog', { name: 'Investigate this ticket' })
-    await expect(investigation.getByLabel('Prompt draft')).toHaveValue(/^Investigate Validate retrieval windows/)
-    await investigation.getByRole('button', { name: 'Close' }).click()
+    await expect(detail.getByRole('button', { name: 'Ingest', exact: true })).toHaveCount(0)
+    await expect(detail.getByRole('button', { name: 'Choose a prompt' })).toHaveCount(0)
 
     await detail.getByRole('button', { name: 'Create work item' }).click()
     await expect(detail.getByRole('button', { name: 'Validate retrieval windows', exact: true })).toBeVisible()
@@ -192,9 +164,10 @@ test('filters cached Asana work and manages a task with simulated provider repli
       await expect(chats.getByText(title)).toBeVisible()
     }
 
-    await prompts.getByRole('button', { name: 'Review', exact: true }).click()
+    await chats.getByRole('group', { name: 'Prompts for ' + secondTitle }).getByRole('button', { name: 'Review', exact: true }).click()
     const review = page.getByRole('dialog', { name: 'Review', exact: true })
-    await expect(review.getByLabel('Destination').locator('option:checked')).toHaveText(secondTitle + ' · testing')
+    await expect(review.getByText('Chat · ' + secondTitle)).toBeVisible()
+    await expect(review.getByLabel('Destination')).toHaveCount(0)
     await review.getByRole('button', { name: 'Close' }).click()
 
     await detail.getByRole('button', { name: 'Mark complete' }).click()
@@ -220,9 +193,11 @@ test('filters cached Asana work and manages a task with simulated provider repli
     await expect(work.getByText('View Asana task')).toBeVisible()
     await expect(work.getByRole('checkbox', { name: 'Verify fixture recovery' })).toBeChecked()
     await expect(work.getByText(secondTitle)).toBeVisible()
-    await work.getByRole('button', { name: 'Review', exact: true }).click()
+    await expect(work.getByRole('button', { name: 'Ingest', exact: true })).toHaveCount(0)
+    await work.getByRole('group', { name: 'Prompts for ' + secondTitle }).getByRole('button', { name: 'Review', exact: true }).click()
     await expect(review.getByLabel('Prompt draft')).toHaveValue(/Asana task[\s\S]*Validate retrieval windows[\s\S]*Verify both paths/)
-    await expect(review.getByLabel('Destination').locator('option:checked')).toHaveText(secondTitle + ' · testing')
+    await expect(review.getByText('Chat · ' + secondTitle)).toBeVisible()
+    await expect(review.getByLabel('Destination')).toHaveCount(0)
     await review.getByRole('button', { name: 'Close' }).click()
     await expect(work.getByLabel('Priority', { exact: true })).toHaveValue('low')
     await work.getByLabel('Priority', { exact: true }).selectOption('high')

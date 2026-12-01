@@ -7,7 +7,7 @@ import { openAsanaStore } from '../src/main/database/asana'
 import type { TokenVault } from '../src/main/integrations/asana/credentials'
 import { asanaHttp } from '../src/main/integrations/asana/http'
 import { asanaService } from '../src/main/integrations/asana/service'
-import { asanaRequest, type AsanaReply } from '../src/shared/asana'
+import { asanaRequest, asanaTaskIdFromUrl, type AsanaReply } from '../src/shared/asana'
 import {
   active, child, createAsanaApi, disabledOption, fixtureToken, nextSection, otherUser, project,
   secondWorkspace, statusField, statusNext, user, workspace
@@ -89,6 +89,11 @@ describe('Asana integration', () => {
       await service.command({ action: 'connect' })
       await service.command({ action: 'select', scopes: [workspace.gid, secondWorkspace.gid] })
       await service.command({ action: 'refresh' })
+      const resolve = (url: string) => service.command({ action: 'resolveTaskLink', url })
+      expect(get(await resolve('https://app.asana.com/0/300/600/f'), 'taskRef').value).toEqual(active)
+      expect(get(await resolve('https://app.asana.com/1/100/project/300/task/600?focus=true'), 'taskRef').value).toEqual(active)
+      expect(await resolve('https://app.asana.com.example.invalid/1/100/task/600')).toMatchObject({ kind: 'error' })
+      expect(asanaTaskIdFromUrl('https://app.asana.com/1/100/project/300/list')).toBeNull()
       const details = get(await service.command({ action: 'task', ref: active }), 'task').value
       expect(details.acceptanceCriteria).toBe('- Verify both paths.')
       expect(details.description).toContain('Coordinate the deployment.')
