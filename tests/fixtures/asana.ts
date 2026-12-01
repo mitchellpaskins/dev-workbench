@@ -10,6 +10,7 @@ export const statusStarting = { gid: '501', name: 'Queued' }
 export const statusNext = { gid: '502', name: 'Review' }
 export const disabledOption = { gid: '503', name: 'Old status' }
 export const active = { scope: workspace.gid, id: '600' }
+export const child = { scope: workspace.gid, id: '602' }
 export const finished = { scope: workspace.gid, id: '601' }
 export const fixtureToken = 'synthetic-asana-token'
 
@@ -25,6 +26,7 @@ export function createAsanaApi() {
     custom_fields: [{ ...statusField, resource_subtype: 'enum', enum_value: statusStarting }]
   }
   const old = { ...task, gid: finished.id, name: 'Complete baseline', completed: true, due_on: null }
+  const subtask = { ...task, gid: child.id, name: 'Review recovery checks', parent: { gid: task.gid, name: task.name } }
   const comments = [{
     gid: '700', resource_subtype: 'comment_added', text: 'Synthetic review comment.',
     created_at: '2026-12-01T10:00:00.000Z', created_by: otherUser
@@ -46,11 +48,11 @@ export function createAsanaApi() {
     if (path === 'users/me') return response(user)
     if (path === 'workspaces') return url.searchParams.has('offset') ? page([secondWorkspace]) : page([workspace], 'more-workspaces')
     if (path === 'tasks') {
-      if (url.searchParams.get('assignee') !== 'me' || url.searchParams.has('completed_since')) throw new Error('Incorrect scope for assigned tasks')
+      if (url.searchParams.get('assignee') !== 'me' || url.searchParams.get('completed_since') !== 'now') throw new Error('Incorrect scope for assigned tasks')
       if (url.searchParams.get('workspace') === secondWorkspace.gid) return page([])
       if (url.searchParams.get('offset') !== 'more-tasks') return page(task.assignee?.gid === user.gid ? [task] : [], 'more-tasks')
       if (limitOnTaskSecondPage) return new Response(null, { status: 429, headers: { 'Retry-After': '120' } })
-      return page([old])
+      return page([old, subtask])
     }
     if (path === 'tasks/' + active.id) {
       if (method === 'GET') return response(task)
@@ -61,6 +63,8 @@ export function createAsanaApi() {
       if (data.custom_fields) task.custom_fields[0].enum_value = data.custom_fields[statusField.gid] === statusNext.gid ? statusNext : statusStarting
       return response(task)
     }
+    if (path === 'tasks/' + active.id + '/subtasks') return page([subtask, old])
+    if (path === 'tasks/' + child.id) return response(subtask)
     if (path === 'tasks/' + finished.id) return response(old)
     if (path === 'tasks/' + active.id + '/stories') {
       if (method === 'POST') {

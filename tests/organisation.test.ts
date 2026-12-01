@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
 import { openWorkItems } from '../src/main/database/work-items'
 import type { OrganisationRef, OrganisationSection } from '../src/shared/organisation'
@@ -62,5 +63,65 @@ it('moves an independent checklist onto its Asana task and protects concurrent e
     first.close()
     second.close()
     rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+
+it('migrates divergent priorities and shares updates across linked work items and their Asana task', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'workbench-priority-migration-'))
+  const file = join(dir, 'workbench.sqlite')
+  const task = { kind: 'asana', scope: 'workspace', id: 'task' } as const
+  const fallbackTask = { ...task, id: 'second-task' }
+  const item = { ...demoWorkItems[0], asana: { scope: task.scope, id: task.id } }
+  const sibling = { ...demoWorkItems[1], asana: { scope: fallbackTask.scope, id: fallbackTask.id } }
+  const work = { kind: 'work-item', scope: 'local', id: item.id } as const
+  const companion = { ...work, id: sibling.id }
+
+  try {
+    const seed = openWorkItems(file)
+    seed.save(item)
+    seed.save(sibling)
+    seed.close()
+    const legacy = new DatabaseSync(file)
+    try {
+      legacy.exec(`
+        DROP TRIGGER seed_asana_priority_on_link;
+        DROP TRIGGER retain_work_item_priority_on_unlink;
+        ALTER TABLE codex_watches DROP COLUMN manual;
+        PRAGMA user_version = 6;
+      `)
+      const insert = legacy.prepare('INSERT INTO organisation_entries VALUES (?, ?, ?, ?, ?, ?)')
+      insert.run(task.kind, task.scope, task.id, 'low', null, null)
+      insert.run(work.kind, work.scope, work.id, 'high', item.updatedAt, item.title)
+      insert.run(companion.kind, companion.scope, companion.id, 'high', null, null)
+    } finally {
+      legacy.close()
+    }
+
+    const store = openWorkItems(file)
+    try {
+      const entries = () => store.organise({ action: 'read' }).entries
+      expect(entries()).toContainEqual({ ...task, priority: 'low', archive: null })
+      expect(entries()).toContainEqual({ ...fallbackTask, priority: 'high', archive: null })
+      expect(store.isArchived(work)).toBe(true)
+      store.organise({ action: 'priority', ref: work, priority: 'high' })
+      expect(entries()).toContainEqual({ ...task, priority: 'high', archive: null })
+      store.organise({ action: 'priority', ref: task, priority: 'normal' })
+      expect(entries()).toContainEqual({ ...task, priority: 'normal', archive: null })
+      expect(store.isArchived(work)).toBe(true)
+      expect(store.isArchived(task)).toBe(false)
+
+      store.save({ ...sibling, asana: null })
+      expect(entries()).toContainEqual({ ...companion, priority: 'high', archive: null })
+      store.organise({ action: 'priority', ref: companion, priority: 'low' })
+      const newTask = { ...task, id: 'new-task' }
+      store.save({ ...sibling, asana: { scope: newTask.scope, id: newTask.id } })
+      expect(entries()).toContainEqual({ ...newTask, priority: 'low', archive: null })
+      expect(entries().some(({ kind, id }) => kind === companion.kind && id === companion.id)).toBe(false)
+    } finally {
+      store.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

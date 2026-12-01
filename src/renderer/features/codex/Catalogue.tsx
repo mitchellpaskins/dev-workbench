@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   conversationRole, type CodexConversation, type CodexHistory, type WorkItem
 } from '../../../shared/domain'
-import { codexOutcomeLabels, type CodexWatch } from '../../../shared/codex-tracking'
+import { codexOutcomeLabels, type CodexWatch, type LinkedCodexActivity } from '../../../shared/codex-tracking'
 import type { WorkbenchSnapshot } from '../../../shared/ipc'
 import { OrganisationControls, PrioritySections } from '../organisation/Sections'
 import { refKey, sourceRef, useOrganisation } from '../organisation/organisation'
@@ -25,12 +25,13 @@ function groupByRepository(conversations: CodexConversation[]) {
   return groups
 }
 
-export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches, focus, onOpenItem }: {
+export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches, linkedActivity, focus, onOpenItem }: {
   snapshot: WorkbenchSnapshot
   refresh: () => Promise<unknown>
   settings: () => void
   onLinked: (item: WorkItem) => void
   watches: CodexWatch[]
+  linkedActivity: Map<string, LinkedCodexActivity>
   focus: string
   onOpenItem: (id: string) => void
 }) {
@@ -114,7 +115,8 @@ export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches,
         {unavailable.length > 0 && <UnavailableWatches entries={unavailable} handoff={snapshot.codex.capabilities.openInDesktop === 'available'} />}
       </section>
       {selected && <ConversationDetail key={conversationKey(selected)} conversation={selected} snapshot={snapshot} onLinked={onLinked}
-        onOpenItem={onOpenItem} watch={selected.ref.scope === 'local' ? watching.get(selected.ref.id) : undefined} />}
+        onOpenItem={onOpenItem} watch={selected.ref.scope === 'local' ? watching.get(selected.ref.id) : undefined}
+        linked={selected.ref.scope === 'local' ? linkedActivity.get(selected.ref.id) : undefined} />}
     </div>
   )
 }
@@ -149,11 +151,12 @@ function UnavailableWatches({ entries, handoff }: { entries: CodexWatch[]; hando
   )
 }
 
-function ConversationDetail({ conversation, snapshot, onLinked, watch, onOpenItem }: {
+function ConversationDetail({ conversation, snapshot, onLinked, watch, linked: activity, onOpenItem }: {
   conversation: CodexConversation
   snapshot: WorkbenchSnapshot
   onLinked: (item: WorkItem) => void
   watch?: CodexWatch
+  linked?: LinkedCodexActivity
   onOpenItem: (id: string) => void
 }) {
   const [taskId, setTaskId] = useState('')
@@ -216,7 +219,7 @@ function ConversationDetail({ conversation, snapshot, onLinked, watch, onOpenIte
           text={'codex://threads/' + conversation.ref.id} label="Copy conversation link" success="Link copied." />}
       </div>
       {snapshot.preferences.codexReadLocal && conversation.ref.scope === 'local' &&
-        <RecordedResult id={conversation.ref.id} watch={watch} />}
+        <RecordedResult id={conversation.ref.id} watch={watch} linked={activity} />}
       <section className="conversation-link" aria-labelledby="conversation-link-heading">
         <h3 id="conversation-link-heading">Link to a work item</h3>
         {linkedItems.length > 0 && <div className="button-group" aria-label="Linked work items">

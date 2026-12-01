@@ -32,10 +32,19 @@ describe('Codex saved results', () => {
       expect(current).toEqual({ outcome: 'failed', recordedAt: iso(before + 3000), turnId: thirdTurn, ordinal: 5 })
       expect(JSON.stringify(current)).not.toContain('Ignore raw failure detail')
 
+      await appendFile(rollout, JSON.stringify({
+        type: 'event_msg', timestamp: iso(before + 4000), payload: {
+          type: 'task_started', turn_id: secondTurn, root_turn_id: secondTurn
+        }
+      }) + '\n')
+      expect((await observer.activity([threadId])).get(threadId)).toMatchObject({
+        result: current, pendingActivityAt: expect.any(String)
+      })
       const archive = join(root, 'archived_sessions')
       await mkdir(archive)
       await rename(rollout, join(archive, basename(rollout)))
       expect(await observer.list()).toEqual([])
+      expect((await observer.activity([threadId])).get(threadId)?.pendingActivityAt).toBeNull()
       expect((await observer.results([threadId])).get(threadId)).toEqual(current)
       expect((await observer.history(threadId))?.messages).toHaveLength(2)
     } finally {
@@ -54,7 +63,7 @@ describe('Codex saved results', () => {
       let observed: CodexTurnResult | null = { turnId, outcome: 'finished', recordedAt: timestamp }
       const notify = vi.fn()
       const services = {
-        enabled: () => enabled, results: async () => new Map([[threadId, observed]]),
+        enabled: () => enabled, activity: async () => new Map([[threadId, { result: observed, pendingActivityAt: null }]]),
         notify, now: () => time
       }
       let tracking = trackCodex({ ...services, store: store.codexWatches })
@@ -88,6 +97,45 @@ describe('Codex saved results', () => {
     } finally {
       store.close()
       await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('tracks linked chats automatically, expires pending activity, and keeps alerts opt-in', async () => {
+    const db = openWorkItems(':memory:')
+    const before = Date.parse(timestamp)
+    let time = before + 1000
+    let links = [threadId, threadId]
+    let result: CodexTurnResult | null = { turnId, outcome: 'finished', recordedAt: timestamp }
+    let pendingActivityAt: string | null = iso(time)
+    const notify = vi.fn()
+    const tracker = trackCodex({
+      store: db.codexWatches, enabled: () => true, notify, linked: () => links, now: () => time,
+      activity: async () => new Map([[threadId, { result, pendingActivityAt }]])
+    })
+    const linked = async () => {
+      const reply = await tracker.command({ action: 'linkedActivity' })
+      if (reply.kind !== 'linkedActivity') throw new Error('Expected linked activity')
+      return reply.value
+    }
+    try {
+      await tracker.poll()
+      expect(await linked()).toEqual([{ id: threadId, result: null, unread: false, pending: true }])
+      time += 15 * 60_000
+      expect(await linked()).toMatchObject([{ pending: false }])
+      result = { turnId: secondTurn, outcome: 'finished', recordedAt: iso(time) }
+      pendingActivityAt = null
+      await tracker.poll()
+      expect(await linked()).toMatchObject([{ result, unread: true, pending: false }])
+      expect((await tracker.command({ action: 'watches' })).value).toEqual([])
+      expect(notify).not.toHaveBeenCalled()
+      await tracker.command({ action: 'seen', id: threadId, turnId: secondTurn })
+      expect(await linked()).toMatchObject([{ unread: false }])
+      links = []
+      await tracker.poll()
+      expect(await linked()).toEqual([])
+    } finally {
+      tracker.close()
+      db.close()
     }
   })
 

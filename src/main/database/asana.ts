@@ -21,9 +21,9 @@ export function openAsanaStore(filename: string) {
     db.exec('PRAGMA secure_delete = ON; PRAGMA journal_mode = WAL;')
     transaction(() => {
       const version = db.prepare('PRAGMA user_version').get()?.user_version
-      if (version === 1) return
-      if (version !== 0) throw new Error('Unsupported Asana cache version')
-      db.exec(`
+      if (version === 2) return
+      if (version !== 0 && version !== 1) throw new Error('Unsupported Asana cache version')
+      if (version === 0) db.exec(`
         CREATE TABLE connection (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           revision TEXT NOT NULL,
@@ -36,7 +36,10 @@ export function openAsanaStore(filename: string) {
           document TEXT NOT NULL CHECK (json_valid(document)),
           PRIMARY KEY (scope, id)
         ) STRICT;
-        PRAGMA user_version = 1;
+      `)
+      db.exec(`
+        DELETE FROM assigned_tasks WHERE json_extract(document, '$.completed') = 1;
+        PRAGMA user_version = 2;
       `)
     })
   } catch (error) {
@@ -92,7 +95,7 @@ export function openAsanaStore(filename: string) {
         if (!validateRevision(revision)) return false
         saveConnection.run(randomUUID(), JSON.stringify(asanaAccount.parse(account)))
         clearTasks.run()
-        for (const task of entries) putTask(task)
+        for (const task of entries) if (!task.completed) putTask(task)
         return true
       })
     },
@@ -105,7 +108,7 @@ export function openAsanaStore(filename: string) {
     reconcile(revision: string, currentTask: AsanaTask, assigned: boolean) {
       transaction(() => {
         if (!validateRevision(revision)) return
-        if (assigned) putTask(currentTask)
+        if (assigned && !currentTask.completed) putTask(currentTask)
         else deleteTask.run(currentTask.ref.scope, currentTask.ref.id)
         rotateRevision.run(randomUUID())
       })

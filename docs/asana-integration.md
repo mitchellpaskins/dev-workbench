@@ -8,8 +8,8 @@ This implementation is for the single-user local desktop profile. A browser sess
 
 ## Sync and cache
 
-- Main requests all assigned tasks from each selected workspace with `assignee=me`. It omits `completed_since` so completed tasks remain available to the completion filter. Pagination uses provider offsets against fixed API routes. Workspace lists refresh alongside task sync. [Assigned tasks](https://developers.asana.com/docs/faq) · [Pagination](https://developers.asana.com/reference/gettasks)
-- While Workbench runs, main checks for refresh roughly every 30 seconds and refreshes successful snapshots about every five minutes. User-triggered refresh is also available. Read failures use bounded retry and backoff. HTTP 429 pauses requests according to Retry-After. The app leaves failed writes for the user to reconcile before retrying. [Rate limits](https://developers.asana.com/docs/rate-limits)
+- Main requests incomplete assigned tasks from each selected workspace with `assignee=me` and `completed_since=now`. It filters completed records before saving and removes legacy completed rows on upgrade. Marking a task complete removes it from the assigned cache. Pagination uses provider offsets against fixed API routes. Workspace lists refresh alongside task sync. [Assigned tasks](https://developers.asana.com/docs/faq) · [Pagination](https://developers.asana.com/reference/gettasks)
+- While Workbench runs, main checks refresh eligibility every five seconds and refreshes successful snapshots about once per minute. User-triggered refresh is also available. Read failures use bounded retry and backoff. HTTP 429 pauses requests according to Retry-After. The app leaves failed writes for the user to reconcile before retrying. [Rate limits](https://developers.asana.com/docs/rate-limits)
 - A separate `asana.sqlite` cache stores connection metadata and task summaries. Sync publishes only after all selected task pages have loaded. Disconnect and scope changes cancel in-flight reads and guard cache writes with a connection revision. Task descriptions, acceptance criteria and comments are fetched on demand. Workbench does not persist comment text or task descriptions in that cache.
 
 ## Tasks and project workflows
@@ -17,6 +17,8 @@ This implementation is for the single-user local desktop profile. A browser sess
 Workbench shows descriptions as text and presents acceptance criteria from a field named **Acceptance Criteria** or a clearly labelled section in the task notes when available. Task status filtering includes actual section names and enum values. Linking a task records the workspace and task IDs and leaves Asana as the owner of the ticket. [Task details](https://developers.asana.com/reference/gettask)
 
 The task panel can post a plain-text comment, change a due date, complete or reopen a task, update its assignee, move it to a section, or change a supported custom field. Workbench loads sections and editable single- and multi-select enum fields per project. It validates choices against fresh project metadata before it writes them. Workbench displays other custom field values as read data when available. [Update a task](https://developers.asana.com/reference/updatetask) · [Task comments](https://developers.asana.com/reference/createstoryfortask) · [Project sections](https://developers.asana.com/reference/getsectionsforproject) · [Project custom fields](https://developers.asana.com/reference/getcustomfieldsettingsforproject)
+
+The cache stores the scoped parent reference and its title when available. The task list nests visible subtasks under parents in the same priority section. The details panel can open a parent and load incomplete children on demand, including children outside the assigned cache. [Subtasks endpoint](https://developers.asana.com/reference/getsubtasksfortask)
 
 ## Verification
 

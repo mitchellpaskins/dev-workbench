@@ -1,13 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { conversationRole, promptDraft, type PromptDraft, type PromptTemplate } from '../../../shared/domain'
+import type { WorkbenchSnapshot } from '../../../shared/ipc'
 import { contextVariables, findVariables } from '../../../shared/prompt-context'
-
-const promptKey = ['prompt-library'] as const
-
-export function usePromptLibrary() {
-  return useQuery({ queryKey: promptKey, queryFn: () => window.workbench.listPrompts() })
-}
+import { PromptComposer } from './Composer'
+import { usePromptLibrary } from './queries'
 
 function contents(template: PromptTemplate): PromptDraft {
   return {
@@ -21,8 +17,9 @@ function matches(template: PromptTemplate, term: string) {
   return [template.name, template.category, template.description].some((value) => value.toLowerCase().includes(term))
 }
 
-export function PromptLibrary() {
+export function PromptLibrary({ snapshot }: { snapshot: WorkbenchSnapshot }) {
   const { data: templates = [], isPending, isError, refetch } = usePromptLibrary()
+  const [composing, setComposing] = useState<PromptTemplate>()
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<{ template: PromptTemplate | null }>()
   const template = editing === undefined ? templates[0] : editing.template
@@ -53,18 +50,21 @@ export function PromptLibrary() {
         key={template ? template.id + template.updatedAt : 'new'}
         template={template ?? null} position={position} count={templates.length}
         refresh={() => refetch()}
+        useTemplate={setComposing}
         choose={(next) => { setSearch(''); setEditing({ template: next }) }}
       />}
+      {composing && <PromptComposer snapshot={snapshot} template={composing} close={() => setComposing(undefined)} />}
     </div>
   )
 }
 
-function TemplateEditor({ template, position, count, refresh, choose }: {
+function TemplateEditor({ template, position, count, refresh, choose, useTemplate }: {
   template: PromptTemplate | null
   position: number
   count: number
   refresh: () => Promise<unknown>
   choose: (template: PromptTemplate | null) => void
+  useTemplate: (template: PromptTemplate) => void
 }) {
   const [body, setBody] = useState(template?.body ?? '')
   const [busy, setBusy] = useState(false)
@@ -152,6 +152,7 @@ function TemplateEditor({ template, position, count, refresh, choose }: {
           <button type="button" className="action" disabled={busy || position <= 0} onClick={() => move('up')}>Move up</button>
           <button type="button" className="action" disabled={busy || position < 0 || position >= count - 1} onClick={() => move('down')}>Move down</button>
           <button type="button" className="action" disabled={busy} onClick={duplicate}>Duplicate</button>
+          <button type="button" className="action primary" disabled={busy} onClick={() => useTemplate(template)}>Use template</button>
         </div>}
       </header>
       <fieldset className="template-fields" disabled={busy || confirm}>

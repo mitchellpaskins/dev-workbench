@@ -1,6 +1,7 @@
 import type { z } from 'zod'
 import { ipcMain, type BrowserWindow } from 'electron'
 import { asanaReply } from '../../shared/asana'
+import { codexSendChannel, codexSendReply, codexSendRequest } from '../../shared/codex-send'
 import { codexTrackingReply } from '../../shared/codex-tracking'
 import { preferences } from '../../shared/domain'
 import { checklistArgs, checklistChannel, checklistReply, type ChecklistOwner } from '../../shared/checklist'
@@ -26,7 +27,7 @@ export function registerWorkspace(
   store: WorkspaceStore,
   overview: () => Promise<WorkbenchSnapshot>,
   checklistCommand: (owner: ChecklistOwner) => string | null,
-  services: Pick<WorkbenchBridge, 'codexHistory' | 'codexHandoff' | 'codexTracking' | 'copyCodexText' | 'asana'>
+  services: Pick<WorkbenchBridge, 'codexHistory' | 'codexSend' | 'codexHandoff' | 'codexTracking' | 'copyCodexText' | 'asana'>
 ) {
   function handle<Args extends unknown[], Result>(
     channel: string,
@@ -70,6 +71,7 @@ export function registerWorkspace(
   handle(movePromptChannel, movePromptRequest, promptChangeResponse,
     ({ id, direction }) => store.prompts.move(id, direction))
   handle(codexHistoryChannel, codexHistoryRequest, codexHistoryResponse, services.codexHistory)
+  handle(codexSendChannel, codexSendRequest, codexSendReply, services.codexSend)
   handle(codexHandoffChannel, codexHandoffRequest, codexHandoffResponse, services.codexHandoff)
   handle(asanaChannel, asanaActionRequest, asanaReply, services.asana)
   handle(codexTrackingChannel, codexTrackingActionRequest, codexTrackingReply, services.codexTracking)

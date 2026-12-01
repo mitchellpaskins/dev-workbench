@@ -3,10 +3,11 @@ import { asanaRef, type AsanaRef } from '../../../shared/asana'
 import type { WorkbenchSnapshot } from '../../../shared/ipc'
 import type { AsanaTask, ExternalRef, WorkItem } from '../../../shared/domain'
 import { PrioritySections } from '../organisation/Sections'
-import { sourceRef, useOrganisation } from '../organisation/organisation'
+import { refKey, sourceRef, useOrganisation } from '../organisation/organisation'
 import { sameRef } from '../work-items/work-items'
 import { Connection } from './Connection'
 import { useAsanaConnection } from './queries'
+import { TaskTree } from './TaskTree'
 import { TaskPanel } from './TaskPanel'
 
 function dateOnly(date: Date) {
@@ -25,23 +26,21 @@ function values(tasks: AsanaTask[], get: (task: AsanaTask) => string[]) {
   return [...new Set(tasks.flatMap(get))].sort((a, b) => a.localeCompare(b))
 }
 
-export function AsanaTasks({ tasks, items, focus, codex, onCache, onLinked, onOpenItem, onOpenConversation }: {
-  tasks: AsanaTask[]
-  items: WorkItem[]
+export function AsanaTasks({ snapshot, focus, onCache, onLinked, onOpenItem, onOpenConversation }: {
+  snapshot: WorkbenchSnapshot
   focus: AsanaRef | null
-  codex: WorkbenchSnapshot['codex']
   onOpenConversation: (ref: ExternalRef) => void
   onCache: () => void
   onLinked: (item: WorkItem) => void
   onOpenItem: (id: string) => void
 }) {
+  const tasks = snapshot.asana.tasks
   const connection = useAsanaConnection()
   const organisation = useOrganisation()
   const [selected, setSelected] = useState<AsanaRef | null>(focus)
   const [search, setSearch] = useState('')
   const [project, setProject] = useState('')
   const [status, setStatus] = useState('')
-  const [completion, setCompletion] = useState('open')
   const [due, setDue] = useState('')
   const [lookupScope, setLookupScope] = useState('')
   const [lookupError, setLookupError] = useState('')
@@ -59,19 +58,24 @@ export function AsanaTasks({ tasks, items, focus, codex, onCache, onLinked, onOp
   }, [currentSync, syncError, onCache])
 
   const term = search.trim().toLowerCase()
-  const activeTasks = tasks.filter(({ ref }) => !organisation.archived(sourceRef('asana', ref)))
+  const incomplete = tasks.filter(({ completed }) => !completed)
+  const activeTasks = incomplete.filter(({ ref }) => !organisation.archived(sourceRef('asana', ref)))
   const filtered = activeTasks.filter((task) => {
     if (term && ![task.title, task.ref.id, ...projectNames(task)].some((value) => value.toLowerCase().includes(term))) return false
     if (project && !projectNames(task).includes(project)) return false
     if (status && !statusNames(task).includes(status)) return false
-    if ((completion === 'open' && task.completed) || (completion === 'complete' && !task.completed)) return false
     if (due === 'none') return !task.dueOn
-    if (due === 'overdue') return Boolean(!task.completed && task.dueOn && task.dueOn < date)
+    if (due === 'overdue') return Boolean(task.dueOn && task.dueOn < date)
     if (due === 'upcoming') return Boolean(task.dueOn && task.dueOn >= date && task.dueOn <= through)
     return true
   }).sort((a, b) => organisation.comparePriority(sourceRef('asana', a.ref), sourceRef('asana', b.ref)) || (a.dueOn ?? '9999').localeCompare(b.dueOn ?? '9999') || a.title.localeCompare(b.title))
+  const first = filtered[0]
+  const topPriority = first && organisation.priority(sourceRef('asana', first.ref))
+  const topTasks = filtered.filter(({ ref }) => organisation.priority(sourceRef('asana', ref)) === topPriority)
+  const topKeys = new Set(topTasks.map(({ ref }) => refKey(sourceRef('asana', ref))))
+  const defaultTask = topTasks.find(({ parent }) => !parent || !topKeys.has(refKey(sourceRef('asana', parent.ref)))) ?? first
   const ref = selected && !organisation.archived(sourceRef('asana', selected))
-    ? selected : filtered[0] ? asanaRef.parse(filtered[0].ref) : null
+    ? selected : defaultTask ? asanaRef.parse(defaultTask.ref) : null
   const active = ref ? tasks.find((task) => sameRef(ref, task.ref)) : undefined
   const activeValid = ref && (active || account?.selected.includes(ref.scope))
   const demo = connection.data?.mode === 'demo'
@@ -115,9 +119,6 @@ export function AsanaTasks({ tasks, items, focus, codex, onCache, onLinked, onOp
               <option value="">All statuses</option>
               {values(activeTasks, statusNames).map((name) => <option key={name}>{name}</option>)}
             </select></label>
-            <label>Completion<select value={completion} onChange={(event) => filter(setCompletion, event.target.value)}>
-              <option value="open">Incomplete</option><option value="complete">Completed</option><option value="all">All tasks</option>
-            </select></label>
             <label>Due date<select value={due} onChange={(event) => filter(setDue, event.target.value)}>
               <option value="">Any date</option><option value="overdue">Overdue</option>
               <option value="upcoming">Next 7 days</option><option value="none">No due date</option>
@@ -137,21 +138,14 @@ export function AsanaTasks({ tasks, items, focus, codex, onCache, onLinked, onOp
             {lookupError && <p className="error-text" role="alert">{lookupError}</p>}
           </details>}
           <p className="muted asana-count">{filtered.length} {filtered.length === 1 ? 'task' : 'tasks'}</p>
-          {!filtered.length && <p className="muted">{activeTasks.length ? 'No matching tasks.' : tasks.length ? 'All assigned tasks are in the Archive.' : 'No assigned tasks to display.'}</p>}
+          {!filtered.length && <p className="muted">{activeTasks.length ? 'No matching tasks.' : incomplete.length ? 'All incomplete assigned tasks are in the Archive.' : 'No incomplete assigned tasks.'}</p>}
           <PrioritySections kind="asana" items={filtered} reference={({ ref }) => sourceRef('asana', ref)}>
-            {(group) => <ul>{group.map((task) => (
-              <li key={JSON.stringify([task.ref.scope, task.ref.id])}>
-                <button type="button" className="work-row" aria-pressed={sameRef(ref, task.ref)} onClick={() => setSelected(asanaRef.parse(task.ref))}>
-                  <span>{task.title}</span>
-                  <small>{[task.project, task.status, task.dueOn && 'Due ' + task.dueOn].filter(Boolean).join(' · ')}</small>
-                </button>
-              </li>
-            ))}</ul>}
+            {(group) => <TaskTree tasks={group} selected={ref} open={(target) => setSelected(asanaRef.parse(target))} />}
           </PrioritySections>
         </section>
         {ref && activeValid && <TaskPanel key={JSON.stringify(ref)} refValue={ref} summary={active}
           live={Boolean(account?.selected.includes(ref.scope))} demo={Boolean(demo)}
-          items={items} codex={codex} onOpenConversation={onOpenConversation} onLinked={onLinked} onOpenItem={onOpenItem} onChanged={() => { setSelected(ref); onCache() }} />}
+          onOpenRelated={(target) => setSelected(asanaRef.parse(target))} snapshot={snapshot} onOpenConversation={onOpenConversation} onLinked={onLinked} onOpenItem={onOpenItem} onChanged={() => { setSelected(ref); onCache() }} />}
       </div>
     </>
   )

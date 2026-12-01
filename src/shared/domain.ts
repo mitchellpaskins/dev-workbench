@@ -89,6 +89,7 @@ export const asanaTask = z.strictObject({
   status: z.string().nullable(),
   projectNames: z.array(z.string()).optional(),
   statusNames: z.array(z.string()).optional(),
+  parent: z.strictObject({ ref: externalRef, title: z.string() }).nullable().optional(),
   dueOn: z.iso.date().nullable(),
   completed: z.boolean(),
   description: z.string().optional(),

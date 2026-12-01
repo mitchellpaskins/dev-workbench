@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { openAsanaStore } from '../src/main/database/asana'
 import type { TokenVault } from '../src/main/integrations/asana/credentials'
@@ -8,7 +9,7 @@ import { asanaHttp } from '../src/main/integrations/asana/http'
 import { asanaService } from '../src/main/integrations/asana/service'
 import { asanaRequest, type AsanaReply } from '../src/shared/asana'
 import {
-  active, createAsanaApi, disabledOption, fixtureToken, nextSection, otherUser, project,
+  active, child, createAsanaApi, disabledOption, fixtureToken, nextSection, otherUser, project,
   secondWorkspace, statusField, statusNext, user, workspace
 } from './fixtures/asana'
 
@@ -46,10 +47,13 @@ describe('Asana integration', () => {
       expect(get(await service.command({ action: 'select', scopes: ['unauthorised'] }), 'error').value).toMatch(/available/)
       await service.command({ action: 'select', scopes: [workspace.gid, secondWorkspace.gid] })
       get(await service.command({ action: 'refresh' }), 'connection')
-      expect(store.tasks().map(({ title }) => title)).toEqual(['Validate retrieval windows', 'Complete baseline'])
-      expect(store.tasks().map(({ completed }) => completed)).toEqual([false, true])
+      expect(store.tasks().map(({ title }) => title)).toEqual(['Validate retrieval windows', 'Review recovery checks'])
+      expect(store.tasks().map(({ completed }) => completed)).toEqual([false, false])
       expect(store.tasks()[0]).toMatchObject({ ref: active, statusNames: ['Backlog', 'Delivery phase · Queued'] })
       expect(store.tasks()[0].description).toBeUndefined()
+      expect(store.tasks()[1]).toMatchObject({ ref: child, parent: { ref: active, title: 'Validate retrieval windows' } })
+      expect(api.calls.filter(({ url }) => url.pathname.endsWith('/tasks'))
+        .every(({ url }) => url.searchParams.get('completed_since') === 'now')).toBe(true)
       const lastSync = store.get().account?.lastSync
       const original = store.tasks()
       api.task.name = 'Do not publish partial refresh'
@@ -88,6 +92,9 @@ describe('Asana integration', () => {
       const details = get(await service.command({ action: 'task', ref: active }), 'task').value
       expect(details.acceptanceCriteria).toBe('- Verify both paths.')
       expect(details.description).toContain('Coordinate the deployment.')
+      expect(get(await service.command({ action: 'subtasks', ref: active }), 'subtasks').value).toEqual([
+        { gid: child.id, name: 'Review recovery checks' }
+      ])
       expect((await service.command({ action: 'task', ref: { ...active, scope: secondWorkspace.gid } })).kind).toBe('error')
       expect((await service.command({ action: 'openTask', ref: active })).kind).toBe('done')
       expect(open).toHaveBeenLastCalledWith('https://app.asana.com/0/300/600')
@@ -107,6 +114,7 @@ describe('Asana integration', () => {
       expect(api.calls.findLast(({ method }) => method === 'POST')?.data).toEqual({ task: active.id })
       expect(get(await command({ kind: 'due', value: '2026-12-07' }), 'task').value.dueOn).toBe('2026-12-07')
       expect(get(await command({ kind: 'completed', value: true }), 'task').value.completed).toBe(true)
+      expect(store.tasks().some(({ ref }) => ref.id === active.id)).toBe(false)
       expect(get(await command({ kind: 'completed', value: false }), 'task').value.completed).toBe(false)
       expect(get(await service.command({ action: 'assignees', ref: active }), 'assignees').value).toEqual([user, otherUser])
       get(await service.command({ action: 'comment', ref: active, text: 'Explicit fixture update.' }), 'done')
@@ -127,6 +135,37 @@ describe('Asana integration', () => {
     }
   })
 
+  it('removes completed rows when upgrading the existing Asana cache', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'workbench-asana-migration-'))
+    const path = join(dir, 'asana.sqlite')
+    try {
+      const newStore = openAsanaStore(path)
+      const account = { user, workspaces: [workspace], selected: [workspace.gid], lastSync: null, syncError: null }
+      newStore.configure(newStore.get().revision, account)
+      newStore.close()
+      const legacy = new DatabaseSync(path)
+      try {
+        legacy.exec('PRAGMA user_version = 1')
+        const insert = legacy.prepare('INSERT INTO assigned_tasks VALUES (?,?,?)')
+        for (const [id, completed] of [['789', false], ['790', true]] as const) {
+          const ref = { scope: workspace.gid, id }
+          insert.run(ref.scope, ref.id, JSON.stringify({ ref, title: 'Fixture task', project: null, status: null, dueOn: null, completed }))
+        }
+      } finally {
+        legacy.close()
+      }
+      const upgraded = openAsanaStore(path)
+      try {
+        expect(upgraded.get().account).toEqual(account)
+        expect(upgraded.tasks().map(({ ref }) => ref.id)).toEqual(['789'])
+      } finally {
+        upgraded.close()
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('does not retry writes if Asana did not confirm them', async () => {
     const request = vi.fn<typeof fetch>().mockRejectedValue(new TypeError('synthetic network failure'))
     const client = asanaHttp(request).using(fixtureToken)
@@ -143,7 +182,7 @@ describe('Asana integration', () => {
       const original = store.get().revision
       store.reconcile(original, { ...cached, completed: true }, true)
       expect(store.refresh(original, account, [cached])).toBe(false)
-      expect(store.tasks()[0].completed).toBe(true)
+      expect(store.tasks()).toEqual([])
       const revision = store.get().revision
       expect(store.configure(revision, null)).toBe(true)
       expect(store.refresh(revision, account, [cached])).toBe(false)

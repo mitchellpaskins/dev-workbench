@@ -23,8 +23,8 @@ export function resolvePrompt(body: string, context: Readonly<Record<string, str
   return { text, missing: [...missing] }
 }
 
-export function promptContext(item: WorkItem, ticket?: AsanaTask, conversation?: CodexConversation, tasks: TodoistTask[] = []) {
-  const branches = item.repository?.branches ?? []
+export function promptContext(item?: WorkItem, ticket?: AsanaTask, conversation?: CodexConversation, tasks: TodoistTask[] = []) {
+  const branches = item?.repository?.branches ?? []
   const branch = conversation?.git?.branch ?? (branches.length === 1 ? branches[0] : undefined)
   return {
     'ticket.title': ticket?.title,
@@ -32,12 +32,12 @@ export function promptContext(item: WorkItem, ticket?: AsanaTask, conversation?:
     'ticket.url': ticket?.url,
     'ticket.status': ticket?.status ?? undefined,
     'ticket.acceptanceCriteria': ticket?.acceptanceCriteria,
-    'workItem.title': item.title,
-    'workItem.notes': item.notes || 'None',
-    'repository.path': item.repository?.path,
+    'workItem.title': item?.title ?? ticket?.title,
+    'workItem.notes': item?.notes || (item || ticket ? 'None' : undefined),
+    'repository.path': item?.repository?.path,
     'repository.branch': branch,
     'conversation.title': conversation?.title ?? undefined,
-    'todoist.openTasks': item.todoist.length === tasks.length
+    'todoist.openTasks': item?.todoist.length === tasks.length
       ? tasks.filter(({ completed }) => !completed).map(({ title }) => '- ' + title).join('\n') || 'None'
       : undefined
   } satisfies Partial<Record<typeof contextVariables[number], string | undefined>>

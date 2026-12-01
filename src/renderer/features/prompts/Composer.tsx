@@ -1,35 +1,77 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { AsanaTask, ExternalRef, PromptTemplate, TodoistTask, WorkItem } from '../../../shared/domain'
+import { promptActions, draftPromptAction, type PromptAction } from '../../../shared/prompt-actions'
+import type { AsanaTask, CodexConversation, ExternalRef, PromptTemplate, TodoistTask, WorkItem } from '../../../shared/domain'
+import type { CodexSendReply } from '../../../shared/codex-send'
 import type { CodexHandoffResult, WorkbenchSnapshot } from '../../../shared/ipc'
 import { findVariables, promptContext, resolvePrompt } from '../../../shared/prompt-context'
 import { canOpenConversation, CopyCodexText, handoffMessage } from '../codex/desktop'
+import { useAsanaConnection, useAsanaTask } from '../asana/queries'
+import { sourceRef, useOrganisation, workRef } from '../organisation/organisation'
 import { sameRef } from '../work-items/work-items'
+import { usePromptLibrary } from './queries'
 
+const sendMessages: Record<CodexSendReply['status'], string> = {
+  sent: 'Sent to Codex. The App Server started a turn.',
+  busy: 'This chat is working on a turn. Wait for it to finish and try again.',
+  'not-loaded': 'Open this chat on the configured Codex App Server, then try again.',
+  unavailable: 'Workbench could not connect to the configured Codex App Server.',
+  rejected: 'Codex declined the message. Check the chat before trying again.',
+  unconfirmed: 'Delivery is unconfirmed. Check the chat before sending this prompt again.'
+}
 const newDestination = 'new'
 const threadKey = ({ scope, id }: ExternalRef) => JSON.stringify([scope, id])
 
-export function PromptComposer({ item, snapshot, template, ticket, close }: {
-  item: WorkItem
+export function PromptComposer({ item: fixedItem, snapshot, template: initialTemplate, ticket, taskItems, action, close }: {
+  item?: WorkItem
   snapshot: WorkbenchSnapshot
   template: PromptTemplate | null
   ticket?: AsanaTask
+  taskItems?: WorkItem[]
+  action?: PromptAction
   close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const options = item.conversations.map((link) => ({
-    link, key: threadKey(link), conversation: snapshot.codex.conversations.find(({ ref }) => sameRef(link, ref))
+  const organisation = useOrganisation()
+  const { data, isPending: loadingTemplates, isError: templateError } = usePromptLibrary(!action)
+  const templates = data ?? (initialTemplate ? [initialTemplate] : [])
+  const [templateId, setTemplateId] = useState(initialTemplate?.id ?? '')
+  const template = templates.find(({ id }) => id === templateId)
+  const [itemId, setItemId] = useState('')
+  const availableItems = snapshot.workItems.filter(({ id }) => !organisation.archived(workRef(id)))
+  const linkedItems = taskItems?.filter(({ id }) => !organisation.archived(workRef(id)))
+  const candidateItem = fixedItem ?? (linkedItems ? linkedItems[0] : availableItems.find(({ id }) => id === itemId))
+  const catalog = snapshot.codex.conversations.filter(({ ref }) => !organisation.archived(sourceRef('codex', ref)))
+  type Link = WorkItem['conversations'][number]
+  const linked = linkedItems ? linkedItems.flatMap(({ conversations }) => conversations) : candidateItem?.conversations
+  const links = (linked ?? catalog.map(({ ref }): Link => ref)).filter((ref) => !organisation.archived(sourceRef('codex', ref)))
+  const unique = [...new Map(links.map((link) => [threadKey(link), link])).values()]
+  const options = unique.map((link): { link: Link; key: string; conversation?: CodexConversation } => ({
+    link, key: threadKey(link), conversation: catalog.find(({ ref }) => sameRef(link, ref))
   }))
-  const preferred = options.find(({ link }) => link.role && template?.roles.includes(link.role))
-  const [destination, setDestination] = useState(preferred?.key ?? options[0]?.key ?? newDestination)
-  const [usePath, setUsePath] = useState(Boolean(item.repository))
-  const [showText, setShowText] = useState(!template || template.preview || template.submission === 'draft')
+  const roles: readonly Link['role'][] = action ? promptActions[action].roles : template?.roles ?? []
+  const preferred = options.find(({ link }) => roles.includes(link.role))
+  const [destinationChoice, setDestination] = useState<string>()
+  const destination = destinationChoice ?? (candidateItem ? preferred?.key ?? options[0]?.key : undefined) ?? newDestination
+  const selected = options.find(({ key }) => key === destination)
+  const item = selected
+    ? linkedItems?.find((entry) => entry.conversations.some((link) => sameRef(link, selected.link))) ?? candidateItem
+    : candidateItem
+  const ticketRef = item?.asana ?? null
+  const asana = useAsanaConnection(!fixedItem && !taskItems && Boolean(ticketRef) && snapshot.mode === 'local')
+  const details = useAsanaTask(ticketRef, !fixedItem && !taskItems && Boolean(ticketRef &&
+    asana.data?.account?.selected.includes(ticketRef.scope)))
+  const contextTicket = details.data ?? ticket ?? snapshot.asana.tasks.find(({ ref }) => sameRef(ticketRef, ref))
+  const [usePath, setUsePath] = useState(Boolean(item?.repository))
+  const [showText, setShowText] = useState(!initialTemplate || initialTemplate.preview || initialTemplate.submission === 'draft')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CodexHandoffResult>()
+  const [delivery, setDelivery] = useState<CodexSendReply['status']>()
   const [edited, setEdited] = useState<string>()
-  const selected = options.find(({ key }) => key === destination)
-  const tasks = item.todoist.map((link) => snapshot.todoist.tasks.find(({ ref }) => sameRef(link, ref)))
+  const tasks = item?.todoist.map((link) => snapshot.todoist.tasks.find(({ ref }) => sameRef(link, ref)))
     .filter((task): task is TodoistTask => Boolean(task))
-  const resolution = resolvePrompt(template?.body ?? '', promptContext(item, ticket, selected?.conversation, tasks))
+  const resolution: { text: string; missing: string[] } = action
+    ? { text: draftPromptAction(action, { item, ticket: contextTicket }), missing: [] }
+    : resolvePrompt(template?.body ?? '', promptContext(item, contextTicket, selected?.conversation, tasks))
   const text = edited ?? resolution.text
   const missing = edited === undefined ? resolution.missing : findVariables(edited).filter((name) => resolution.missing.includes(name))
   const isNew = destination === newDestination
@@ -37,6 +79,9 @@ export function PromptComposer({ item, snapshot, template, ticket, close }: {
   const available = isNew
     ? snapshot.codex.capabilities.newDraft === 'available'
     : snapshot.codex.capabilities.openInDesktop === 'available' && Boolean(selected && canOpenConversation(selected.link))
+  const directAvailable = snapshot.codex.capabilities.submit === 'available' && selected && canOpenConversation(selected.link)
+  const validText = Boolean(text.trim()) && text.length <= 16000 && missing.length === 0
+  const canSend = directAvailable && validText && showText && delivery !== 'sent' && delivery !== 'unconfirmed'
   const roleMismatch = selected?.link.role && Boolean(template?.roles.length) && !template?.roles.includes(selected.link.role)
 
   useLayoutEffect(() => {
@@ -51,7 +96,7 @@ export function PromptComposer({ item, snapshot, template, ticket, close }: {
     setResult(undefined)
     try {
       const response = isNew
-        ? await window.workbench.codexHandoff({ kind: 'new-draft', prompt: text, path: usePath ? item.repository?.path : undefined })
+        ? await window.workbench.codexHandoff({ kind: 'new-draft', prompt: text, path: usePath ? item?.repository?.path : undefined })
         : await window.workbench.codexHandoff({ kind: 'existing', id: selected!.link.id })
       setResult(response)
     } catch {
@@ -61,18 +106,60 @@ export function PromptComposer({ item, snapshot, template, ticket, close }: {
     }
   }
 
+  async function send() {
+    if (!canSend || !selected || busy) return
+    setBusy(true)
+    setResult(undefined)
+    setDelivery(undefined)
+    try {
+      const reply = await window.workbench.codexSend({ id: selected.link.id, text })
+      setDelivery(reply.status)
+    } catch {
+      setDelivery('unconfirmed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <dialog ref={dialog} className="item-dialog" aria-labelledby="compose-title"
       onCancel={(event) => { event.preventDefault(); if (!busy) close() }}>
       <header className="dialog-heading">
-        <h2 id="compose-title">{template?.name ?? 'Prepare a Codex prompt'}</h2>
+        <h2 id="compose-title">{action ? promptActions[action].label : template?.name ?? 'Prepare a Codex prompt'}</h2>
         <button type="button" className="action quiet" onClick={close} disabled={busy}>Close</button>
       </header>
       <div className="editor-body compose-body">
+        {!action && <label>Prompt template
+          <select aria-label="Prompt template" value={templateId} disabled={busy} onChange={(event) => {
+            setTemplateId(event.target.value)
+            setEdited(undefined)
+            setShowText(true)
+            setResult(undefined)
+            setDelivery(undefined)
+          }}>
+            <option value="">{loadingTemplates && !templates.length ? 'Loading templates…' : 'Custom prompt'}</option>
+            {templates.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>}
+        {!action && templateError && <p className="error-text" role="alert">Could not load the Prompt Library.</p>}
+        {!fixedItem && !taskItems && availableItems.length > 0 && <label>Work item context
+          <select value={item?.id ?? ''} disabled={busy} onChange={(event) => {
+            const id = event.target.value
+            setItemId(id)
+            setDestination(undefined)
+            setUsePath(Boolean(availableItems.find((entry) => entry.id === id)?.repository))
+            setResult(undefined)
+            setDelivery(undefined)
+          }}>
+            <option value="">None</option>
+            {availableItems.map(({ id, title }) => <option value={id} key={id}>{title}</option>)}
+          </select>
+        </label>}
         <label>Destination
           <select value={destination} disabled={busy} onChange={(event) => {
             setDestination(event.target.value)
             setResult(undefined)
+            setDelivery(undefined)
           }}>
             {noDestination && <option value={destination}>Select a destination</option>}
             {options.map(({ key, conversation, link }) => (
@@ -83,15 +170,18 @@ export function PromptComposer({ item, snapshot, template, ticket, close }: {
         </label>
         {isNew ? (
           <>
-            <p className="muted">Codex Desktop will open a new composer. Send it there when ready, then link the resulting conversation to this work item.</p>
-            {item.repository && <label className="check-field"><input type="checkbox" checked={usePath}
+            <p className="muted">Codex Desktop will open a new composer. Send it there when ready.{taskItems ? ' You can then link the resulting conversation to this task.' :
+              item && ' You can then link the resulting conversation to this work item.'}</p>
+            {item?.repository && <label className="check-field"><input type="checkbox" checked={usePath}
               onChange={(event) => { setUsePath(event.target.checked); setResult(undefined) }} disabled={busy} />Use repository path</label>}
-            {isNew && usePath && item.repository && <code className="wrap-text">{item.repository.path}</code>}
+            {isNew && usePath && item?.repository && <code className="wrap-text">{item?.repository.path}</code>}
           </>
         ) : (
-          <p className="muted">Copy the draft, then open the selected conversation and paste it into Codex Desktop.</p>
+          directAvailable
+            ? <p className="muted">Send directly when this chat is open and idle on the configured Codex App Server.</p>
+            : <p className="muted">Copy the draft, then open the selected conversation and paste it into Codex Desktop.</p>
         )}
-        {template?.submission === 'immediate' && <p className="muted">This template prefers immediate submission when supported. Workbench currently prepares a draft.</p>}
+        {template?.submission === 'immediate' && !directAvailable && <p className="muted">This template prefers direct sending. Choose a chat on the configured App Server to send it from Workbench.</p>}
         {roleMismatch && <p className="muted">This template is usually used for {template?.roles.join(', ')}.</p>}
         {!available && <p className="muted">{snapshot.mode === 'demo' ? 'Desktop handoff is unavailable in demo mode.' : 'Desktop handoff is unavailable for this destination.'}</p>}
         {showText ? (
@@ -99,13 +189,15 @@ export function PromptComposer({ item, snapshot, template, ticket, close }: {
             <textarea rows={9} maxLength={16000} value={text} onChange={(event) => {
               setEdited(event.target.value)
               setResult(undefined)
+              if (delivery === 'sent') setDelivery(undefined)
             }} />
           </label>
         ) : <button type="button" className="action" onClick={() => setShowText(true)}>Show draft</button>}
-        {edited !== undefined && template && <button type="button" className="action quiet" onClick={() => {
+        {edited !== undefined && (template || action) && <button type="button" className="action quiet" onClick={() => {
           setEdited(undefined)
           setResult(undefined)
-        }}>Resolve from template again</button>}
+          if (delivery === 'sent') setDelivery(undefined)
+        }}>{action ? 'Reset action draft' : 'Resolve from template again'}</button>}
         {missing.length > 0 && <p className="error-text" role="status">Fill in or remove {missing.join(', ')}.</p>}
         {text.length > 16000 && <p className="error-text">Shorten the draft to 16,000 characters.</p>}
       </div>
@@ -113,12 +205,18 @@ export function PromptComposer({ item, snapshot, template, ticket, close }: {
         {result && <p className={result === 'opened' ? 'muted' : 'error-text'} role={result === 'opened' ? 'status' : 'alert'}>
           {result === 'opened' && isNew ? 'Draft handed to Codex Desktop for your review.' : handoffMessage(result)}
         </p>}
+        {delivery && <p className={delivery === 'sent' ? 'muted' : 'error-text'} role={delivery === 'sent' ? 'status' : 'alert'}>
+          {sendMessages[delivery]}
+        </p>}
         <div className="editor-actions">
           {showText && <CopyCodexText text={text} label="Copy draft" success="Draft copied." disabled={busy} />}
-          <button type="button" className="action primary" onClick={() => void open()}
-            disabled={busy || noDestination || !available || (isNew && (!text.trim() || text.length > 16000 || missing.length > 0))}>
+          <button type="button" className={directAvailable ? 'action' : 'action primary'} onClick={() => void open()}
+            disabled={busy || noDestination || !available || (isNew && !validText)}>
             {isNew ? 'Open new draft in Codex' : 'Open selected conversation'}
           </button>
+          {directAvailable && <button type="button" className="action primary" onClick={() => void send()} disabled={busy || !canSend}>
+            Send to Codex
+          </button>}
         </div>
       </footer>
     </dialog>

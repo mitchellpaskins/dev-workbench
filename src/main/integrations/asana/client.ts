@@ -18,6 +18,7 @@ const field = named.extend({
 const membership = z.object({ project: named.nullish(), section: named.nullish() })
 const task = named.extend({
   completed: z.boolean(),
+  parent: idOnly.extend({ name: z.string().nullish() }).nullish(),
   due_on: z.iso.date().nullish(), due_at: z.iso.datetime({ offset: true }).nullish(),
   workspace: idOnly.nullish(), assignee: named.nullish(),
   projects: named.array().nullish(), memberships: membership.array().nullish(),
@@ -30,7 +31,7 @@ const story = z.object({
 const settingsField = z.object({ custom_field: field.nullish() })
 
 const compactFields = [
-  'gid', 'name', 'completed', 'due_on', 'due_at', 'workspace.gid', 'permalink_url',
+  'gid', 'name', 'completed', 'due_on', 'due_at', 'workspace.gid', 'permalink_url', 'parent.gid', 'parent.name',
   'projects.gid', 'projects.name', 'memberships.project.gid', 'memberships.project.name',
   'memberships.section.gid', 'memberships.section.name',
   'custom_fields.gid', 'custom_fields.name', 'custom_fields.resource_subtype', 'custom_fields.display_value',
@@ -90,6 +91,7 @@ function summary(raw: z.infer<typeof task>, scope: string): AsanaTask {
     statusNames: [...new Set([...sectionNames, ...customStatusNames])],
     dueOn: raw.due_on ?? raw.due_at?.slice(0, 10) ?? null,
     completed: raw.completed,
+    parent: raw.parent ? { ref: { scope, id: raw.parent.gid }, title: raw.parent.name ?? '' } : null,
     url: taskPermalink(raw.gid, raw.permalink_url)
   }
 }
@@ -157,10 +159,21 @@ export function asanaClient(api: ReturnType<AsanaHttp['using']>) {
     },
     workspaces,
     async assigned(scope: string) {
-      const results = await api.all('tasks', task, { assignee: 'me', workspace: scope, opt_fields: compactFields })
-      return results.filter(({ workspace }) => !workspace || workspace.gid === scope).map((row) => summary(row, scope))
+      const results = await api.all('tasks', task, {
+        assignee: 'me', workspace: scope, completed_since: 'now', opt_fields: compactFields
+      })
+      return results.filter(({ workspace, completed }) => !completed && (!workspace || workspace.gid === scope))
+        .map((row) => summary(row, scope))
     },
     get,
+    async subtasks(ref: AsanaRef) {
+      await get(ref)
+      const children = await api.all('tasks/' + ref.id + '/subtasks', named.extend({
+        completed: z.boolean(), workspace: idOnly.nullish()
+      }), { opt_fields: 'gid,name,completed,workspace.gid' })
+      return children.filter(({ completed, workspace }) => !completed && (!workspace || workspace.gid === ref.scope))
+        .map(({ gid, name }) => ({ gid, name }))
+    },
     workflow,
     async comments(ref: AsanaRef) {
       await get(ref)

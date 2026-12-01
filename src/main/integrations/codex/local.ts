@@ -1,8 +1,8 @@
 import { constants } from 'node:fs'
 import { open, readdir, realpath } from 'node:fs/promises'
-import { join, relative, isAbsolute } from 'node:path'
+import { join, relative, isAbsolute, sep } from 'node:path'
 import { z } from 'zod'
-import { compareResults, type CodexTurnResult } from '../../../shared/codex-tracking.ts'
+import { compareResults, type CodexTurnResult, type SavedCodexActivity } from '../../../shared/codex-tracking.ts'
 import { codexConversation, type CodexConversation, type CodexHistory } from '../../../shared/domain.ts'
 
 const maxSessions = 240
@@ -15,6 +15,7 @@ const header = z.object({
   type: z.literal('session_meta'),
   payload: z.object({
     id: z.uuid(), cwd: z.string(),
+    source: z.unknown().optional(),
     git: z.object({
       branch: z.string().nullish(),
       commit_hash: z.string().nullish(),
@@ -22,12 +23,13 @@ const header = z.object({
     }).nullish()
   })
 })
+const guardianSource = z.object({ subagent: z.object({ other: z.literal('guardian') }) })
 const titleRecord = z.object({ id: z.uuid(), thread_name: z.string().nullish() })
 const eventType = z.object({ type: z.literal('event_msg'), payload: z.object({ type: z.string() }) })
 const turnEvent = z.object({
   type: z.literal('event_msg'), timestamp: z.iso.datetime(), ordinal: z.int().nonnegative().optional(),
   payload: z.object({
-    type: z.enum(['task_complete', 'turn_aborted']),
+    type: z.enum(['task_started', 'task_complete', 'turn_aborted']),
     turn_id: z.uuid(), root_turn_id: z.uuid().nullish(), error: z.object({}).nullish()
   })
 })
@@ -53,26 +55,33 @@ function rollback(record: unknown) {
   return event.success && ['thread_rolled_back', 'thread_reverted'].includes(event.data.payload.type)
 }
 
-function latestResult(lines: string[]) {
+function recordedActivity(lines: string[], updatedAt: string | null): SavedCodexActivity {
   let latest: CodexTurnResult | null = null
+  let pending: string | null = null
   for (const line of lines) {
-    if (!/task_complete|turn_aborted|thread_rolled_back|thread_reverted/.test(line)) continue
+    if (!/task_started|task_complete|turn_aborted|thread_rolled_back|thread_reverted/.test(line)) continue
     const record = json(line)
     if (rollback(record)) {
       latest = null
+      pending = null
       continue
     }
     const event = turnEvent.safeParse(record)
     if (!event.success) continue
     const { payload, timestamp, ordinal } = event.data
     if (payload.root_turn_id && payload.root_turn_id !== payload.turn_id) continue
+    if (payload.type === 'task_started') {
+      pending = payload.turn_id
+      continue
+    }
+    if (pending === payload.turn_id) pending = null
     const result: CodexTurnResult = {
       turnId: payload.turn_id, recordedAt: timestamp, ordinal,
       outcome: payload.type === 'turn_aborted' ? 'interrupted' : payload.error ? 'failed' : 'finished'
     }
     if (!latest || compareResults(result, latest) >= 0) latest = result
   }
-  return latest
+  return { result: latest, pendingActivityAt: pending ? updatedAt : null }
 }
 
 async function entries(path: string) {
@@ -173,7 +182,8 @@ async function readWindow(root: string, path: string, limit: number, tail = fals
       return {
         lines: end >= beginning ? text.slice(beginning, end).split('\n') : [],
         partial: start > 0 || offset < length || end < text.length - 1,
-        updatedAt: stats.mtime.toISOString()
+        updatedAt: stats.mtime.toISOString(),
+        stamp: [stats.ino, stats.size, stats.mtimeMs, stats.ctimeMs].join(':')
       }
     } finally {
       await file.close()
@@ -205,7 +215,7 @@ async function readHeader(root: string, file: { path: string; id: string }) {
   if (!head) return null
   const decoded = header.safeParse(json(head.lines[0] ?? ''))
   return decoded.success && decoded.data.payload.id.toLowerCase() === file.id
-    ? { meta: decoded.data.payload, updatedAt: head.updatedAt }
+    ? { meta: decoded.data.payload, updatedAt: head.updatedAt, stamp: head.stamp }
     : null
 }
 
@@ -215,6 +225,36 @@ export function localCodexFiles(home: string) {
       if (error.code === 'ENOENT') return null
       throw error
     })
+  }
+
+  const cachedActivity = new Map<string, { path: string; stamp: string; value: SavedCodexActivity }>()
+
+  async function activity(ids: string[]) {
+    const out = new Map<string, SavedCodexActivity>()
+    if (!ids.length) return out
+    const root = await rootPath()
+    if (!root) return out
+    const paths = await targetedFiles(root, ids)
+    for (const file of paths) {
+      const head = await readHeader(root, file)
+      if (!head || guardianSource.safeParse(head.meta.source).success) continue
+      const cached = cachedActivity.get(file.id)
+      if (cached?.path === file.path && cached.stamp === head.stamp) {
+        out.set(file.id, cached.value)
+        continue
+      }
+      const tail = await readWindow(root, file.path, maxHistory, true)
+      if (!tail) continue
+      const active = file.path.startsWith(join(root, 'sessions') + sep)
+      const value = recordedActivity(tail.lines, active ? tail.updatedAt : null)
+      if (cachedActivity.size >= maxSessions && !cached) {
+        const oldest = cachedActivity.keys().next().value
+        if (oldest !== undefined) cachedActivity.delete(oldest)
+      }
+      cachedActivity.set(file.id, { path: file.path, stamp: tail.stamp, value })
+      out.set(file.id, value)
+    }
+    return out
   }
 
   return {
@@ -237,6 +277,7 @@ export function localCodexFiles(home: string) {
           const stored = await readHeader(root, file)
           if (!stored) return null
           const { meta, updatedAt } = stored
+          if (guardianSource.safeParse(meta.source).success) return null
           return codexConversation.parse({
             ref: { scope: 'local', id: file.id },
             title: titles.get(file.id) ?? null,
@@ -257,18 +298,10 @@ export function localCodexFiles(home: string) {
     },
 
     async results(ids: string[]) {
-      const results = new Map<string, CodexTurnResult | null>()
-      if (!ids.length) return results
-      const root = await rootPath()
-      if (!root) return results
-      const paths = await targetedFiles(root, ids)
-      for (const file of paths) {
-        if (results.has(file.id) || !await readHeader(root, file)) continue
-        const tail = await readWindow(root, file.path, maxHistory, true)
-        if (tail) results.set(file.id, latestResult(tail.lines))
-      }
-      return results
+      return new Map([...(await activity(ids))].map(([id, entry]) => [id, entry.result]))
     },
+
+    activity,
 
     async history(id: string): Promise<CodexHistory | null> {
       const root = await rootPath()

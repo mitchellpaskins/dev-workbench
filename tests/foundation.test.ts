@@ -53,7 +53,7 @@ describe('local Workbench data', () => {
       first.save(item)
       first.close()
       const legacy = new DatabaseSync(file)
-      legacy.exec('DROP TRIGGER move_work_item_checklist_to_asana; DROP TRIGGER remove_work_item_checklist; DROP TABLE checklist_items; DROP TRIGGER remove_work_item_organisation; DROP TABLE organisation_entries; DROP TABLE organisation_sections; DROP TABLE codex_watches; DROP TABLE prompt_templates; DROP TABLE preferences; PRAGMA user_version = 1')
+      legacy.exec('DROP TRIGGER seed_asana_priority_on_link; DROP TRIGGER retain_work_item_priority_on_unlink; DROP TRIGGER move_work_item_checklist_to_asana; DROP TRIGGER remove_work_item_checklist; DROP TABLE checklist_items; DROP TRIGGER remove_work_item_organisation; DROP TABLE organisation_entries; DROP TABLE organisation_sections; DROP TABLE codex_watches; DROP TABLE prompt_templates; DROP TABLE preferences; PRAGMA user_version = 1')
       legacy.close()
 
       const migrated = openWorkItems(file)

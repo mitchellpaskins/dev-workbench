@@ -4,6 +4,9 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { openWorkItems } from '../src/main/database/work-items'
+import { localAppServerUrl } from '../src/main/integrations/codex/app-server'
+import { codexDirectSend } from '../src/main/integrations/codex/send'
+import { codexSendRequest } from '../src/shared/codex-send'
 import { codexDesktop } from '../src/main/integrations/codex/desktop'
 import { localCodexFiles } from '../src/main/integrations/codex/local'
 import { demoWorkItems } from '../src/main/integrations/demo'
@@ -21,7 +24,7 @@ describe('prompt library', () => {
       first.updatePreferences({ theme: 'dark' })
       first.close()
       const previousVersion = new DatabaseSync(file)
-      previousVersion.exec('DROP TRIGGER move_work_item_checklist_to_asana; DROP TRIGGER remove_work_item_checklist; DROP TABLE checklist_items; DROP TRIGGER remove_work_item_organisation; DROP TABLE organisation_entries; DROP TABLE organisation_sections; DROP TABLE codex_watches; DROP TABLE prompt_templates; ALTER TABLE preferences DROP COLUMN codexReadLocal; PRAGMA user_version = 2')
+      previousVersion.exec('DROP TRIGGER seed_asana_priority_on_link; DROP TRIGGER retain_work_item_priority_on_unlink; DROP TRIGGER move_work_item_checklist_to_asana; DROP TRIGGER remove_work_item_checklist; DROP TABLE checklist_items; DROP TRIGGER remove_work_item_organisation; DROP TABLE organisation_entries; DROP TABLE organisation_sections; DROP TABLE codex_watches; DROP TABLE prompt_templates; ALTER TABLE preferences DROP COLUMN codexReadLocal; PRAGMA user_version = 2')
       previousVersion.close()
 
       const store = openWorkItems(file)
@@ -73,6 +76,34 @@ describe('prompt library', () => {
 })
 
 describe('Codex desktop integration', () => {
+  it('keeps direct send scoped to explicitly configured local connections and thread UUIDs', async () => {
+    expect(localAppServerUrl('ws://127.0.0.1:4500')).toBe('ws://127.0.0.1:4500/')
+    for (const invalid of ['ws://example.invalid:4500', 'ws://127.0.0.1:4500/elsewhere', 'ws://a:b@127.0.0.1:4500', 'ws://127.0.0.1:4500/?secret=fixture']) {
+      expect(localAppServerUrl(invalid)).toBeNull()
+    }
+    expect(codexSendRequest.safeParse([{ id: 'Exact chat name', text: 'Fixture' }]).success).toBe(false)
+    expect(codexSendRequest.safeParse([{ id: threadId, text: ' ' }]).success).toBe(false)
+    expect(await codexDirectSend(undefined).send({ id: threadId, text: 'Fixture' })).toEqual({ status: 'unavailable' })
+  })
+
+  it('hides Guardian review sessions by source and keeps user chats with the same title', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'workbench-guardian-'))
+    try {
+      const { day, rollout, content } = await createCodexFixture(home)
+      const guardianId = '0196893b-d991-741e-96bf-a95291bb9d69'
+      await writeFile(join(day, 'rollout-2026-12-01T10-00-00-' + guardianId + '.jsonl'),
+        JSON.stringify({ type: 'session_meta', payload: { id: guardianId, cwd: '/fixture/checkout',
+          source: { subagent: { other: 'guardian' } } } }) + '\n')
+      await writeFile(join(home, 'session_index.jsonl'), [threadId, guardianId].map((id) =>
+        JSON.stringify({ id, thread_name: 'Guardian review', updated_at: timestamp })).join('\n') + '\n')
+      const shown = await localCodexFiles(home).list()
+      expect(shown.map(({ ref, title }) => ({ id: ref.id, title }))).toEqual([{ id: threadId, title: 'Guardian review' }])
+      expect(await readFile(rollout, 'utf8')).toBe(content)
+    } finally {
+      await rm(home, { force: true, recursive: true })
+    }
+  })
+
   it('opens only canonical existing or new-draft destinations and validates workspace paths', async () => {
     const temp = await mkdtemp(join(tmpdir(), 'workbench-handoff-'))
     try {

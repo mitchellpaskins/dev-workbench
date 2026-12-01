@@ -7,6 +7,7 @@ import { openAsanaStore } from './database/asana'
 import { openWorkItems } from './database/work-items'
 import { asanaTokenVault, promptForAsanaToken } from './integrations/asana/credentials'
 import { asanaService, unavailableAsana } from './integrations/asana/service'
+import { codexDirectSend } from './integrations/codex/send'
 import { codexDesktop } from './integrations/codex/desktop'
 import { trackCodex, type RecordedUpdate } from './integrations/codex/tracking'
 import { codexOutcomeLabels, type CodexTrackingRequest } from '../shared/codex-tracking'
@@ -92,13 +93,14 @@ app.whenReady().then(async () => {
     }
   }
   const asana = liveAsana ?? unavailableAsana(mode, 'Asana is unavailable in this workspace.')
-  const asanaTimer = liveAsana && setInterval(() => void asana.refreshIfDue().catch(() => {}), 30_000)
+  const asanaTimer = liveAsana && setInterval(() => void asana.refreshIfDue().catch(() => {}), 5_000)
   asanaTimer?.unref()
   app.once('will-quit', () => {
     clearInterval(asanaTimer)
     asana.close()
   })
   void asana.refreshIfDue().catch(() => {})
+  const directCodex = codexDirectSend(mode === 'local' ? process.env.WORKBENCH_CODEX_APP_SERVER : undefined)
   const desktop = codexDesktop(
     process.env.CODEX_HOME || join(homedir(), '.codex'),
     () => mode === 'local' && Boolean(app.getApplicationNameForProtocol('codex://threads/new')),
@@ -137,7 +139,8 @@ app.whenReady().then(async () => {
   const tracking = trackCodex({
     store: db.codexWatches,
     enabled: () => mode === 'local' && db.readPreferences().codexReadLocal,
-    results: desktop.results,
+    activity: desktop.activity,
+    linked: db.linkedCodexIds,
     notify: showCodexAlert
   })
   let lastBadge = ''
@@ -169,7 +172,7 @@ app.whenReady().then(async () => {
       asana: liveAsana?.adapter() ?? {
         ...integrations.asana, status: { state: 'degraded' as const, detail: 'The local Asana cache is unavailable.' }
       },
-      codex: desktop.adapter(preferences.codexReadLocal)
+      codex: desktop.adapter(preferences.codexReadLocal, directCodex.configured)
     }
     return readOverview(mode, db, adapters, preferences)
   }, ({ kind, scope, id }) => mode === 'demo' ? null :
@@ -178,6 +181,11 @@ app.whenReady().then(async () => {
     async codexHistory(id) {
       if (mode === 'demo' || !db.readPreferences().codexReadLocal) return null
       return await desktop.adapter(true).history?.(id) ?? null
+    },
+    codexSend: ({ id, text }) => {
+      const localId = id.toLowerCase()
+      if (isArchivedCodex(localId)) return Promise.resolve({ status: 'unavailable' })
+      return directCodex.send({ id: localId, text })
     },
     codexHandoff: (target) => desktop.handoff(target),
     codexTracking: codexAction,

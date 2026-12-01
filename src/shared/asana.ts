@@ -63,6 +63,7 @@ export const asanaRequest = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('select'), scopes: z.array(asanaGid) }),
   z.strictObject({ action: z.literal('task'), ref: asanaRef }),
   z.strictObject({ action: z.literal('openTask'), ref: asanaRef }),
+  z.strictObject({ action: z.literal('subtasks'), ref: asanaRef }),
   z.strictObject({ action: z.literal('comments'), ref: asanaRef }),
   z.strictObject({ action: z.literal('comment'), ref: asanaRef, text: commentText }),
   z.strictObject({ action: z.literal('workflow'), ref: asanaRef, project: asanaGid }),
@@ -74,6 +75,7 @@ export type AsanaRequest = z.infer<typeof asanaRequest>
 export const asanaReply = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('connection'), value: asanaConnection }),
   z.strictObject({ kind: z.literal('task'), value: asanaTaskDetail }),
+  z.strictObject({ kind: z.literal('subtasks'), value: z.array(asanaNamed) }),
   z.strictObject({ kind: z.literal('comments'), value: z.array(asanaComment) }),
   z.strictObject({ kind: z.literal('workflow'), value: asanaWorkflow }),
   z.strictObject({ kind: z.literal('assignees'), value: z.array(asanaNamed) }),

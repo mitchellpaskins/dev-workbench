@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { asanaReply } from '../shared/asana'
+import { codexSendChannel, codexSendReply } from '../shared/codex-send'
 import { codexTrackingReply } from '../shared/codex-tracking'
 import { preferences } from '../shared/domain'
 import { checklistChannel, checklistReply } from '../shared/checklist'
@@ -56,6 +57,9 @@ const bridge: WorkbenchBridge = {
   },
   async codexHistory(id) {
     return codexHistoryResponse.parse(await ipcRenderer.invoke(codexHistoryChannel, id))
+  },
+  async codexSend(input) {
+    return codexSendReply.parse(await ipcRenderer.invoke(codexSendChannel, input))
   },
   async codexHandoff(target) {
     return codexHandoffResponse.parse(await ipcRenderer.invoke(codexHandoffChannel, target))

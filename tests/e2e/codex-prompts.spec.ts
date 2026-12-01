@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { openWorkItems } from '../../src/main/database/work-items'
 import { demoWorkItems } from '../../src/main/integrations/demo'
-import { createCodexFixture, savedResult, threadId, threadTitle } from '../fixtures/codex'
+import { createCodexFixture, savedResult, threadId, threadTitle, turnId } from '../fixtures/codex'
 
 test('opts in to local Codex discovery, reads saved text, links a role and opts out', async () => {
   const profile = await mkdtemp(join(await realpath(tmpdir()), 'workbench-codex-ui-'))
@@ -78,23 +78,34 @@ test('manages templates and hands off only the explicitly selected Codex destina
         ...demoWorkItems[1], repository: { path: profile, branches: ['main'] },
         conversations: [{ scope: 'local', id: threadId, role: 'review' }]
       })
+      store.save({ ...demoWorkItems[0], asana: null, conversations: [],
+        updatedAt: '2025-01-01T00:00:00.000Z', repository: null })
     } finally {
       store.close()
     }
     application = await electron.launch({
-      args: ['.', `--user-data-dir=${profile}`], env: { ...process.env, CODEX_HOME: join(profile, 'empty-codex') }
+      args: ['.', `--user-data-dir=${profile}`], env: {
+        ...process.env, CODEX_HOME: join(profile, 'empty-codex'), WORKBENCH_CODEX_APP_SERVER: 'ws://127.0.0.1:4500'
+      }
     })
     const page = await application.firstWindow()
     const handler = await application.evaluate(({ app }) => app.getApplicationNameForProtocol('codex://threads/new'))
     const initialHandoff = await page.evaluate(async () => (await window.workbench.overview()).codex.capabilities.newDraft)
     expect(initialHandoff).toBe(handler ? 'available' : 'unavailable')
 
-    await application.evaluate(({ app, shell, clipboard }) => {
+    await application.evaluate(({ app, shell, clipboard, ipcMain }) => {
       const fixture = app as typeof app & { workbenchLinks?: string[] }
       fixture.workbenchLinks = []
       app.getApplicationNameForProtocol = () => 'Synthetic Desktop handler'
       shell.openExternal = async (url) => { fixture.workbenchLinks?.push(url) }
       clipboard.writeText = (text) => { Reflect.set(globalThis, 'workbenchCopiedDraft', text) }
+      const prompts: { id: string; text: string }[] = []
+      Reflect.set(globalThis, 'workbenchSentPrompts', prompts)
+      ipcMain.removeHandler('workbench:codex-send')
+      ipcMain.handle('workbench:codex-send', (_event, input: { id: string; text: string }) => {
+        prompts.push(input)
+        return prompts.length === 1 ? { status: 'busy' } : { status: 'sent', turnId: 'fixture-turn' }
+      })
     })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.getByRole('button', { name: 'Enable local discovery' }).click()
@@ -122,9 +133,46 @@ test('manages templates and hands off only the explicitly selected Codex destina
     await expect(list.getByRole('button', { name: /Audit checkout \(copy\)/ })).toHaveCount(0)
     await list.getByRole('searchbox').fill('Investigation')
     await expect(list.getByRole('listitem')).toHaveCount(1)
+    await list.getByRole('button', { name: /Audit checkout/ }).click()
+    await editor.getByRole('button', { name: 'Use template' }).click()
+    const libraryComposer = page.getByRole('dialog', { name: 'Audit checkout' })
+    await libraryComposer.getByRole('button', { name: 'Show draft' }).click()
+    await expect(libraryComposer.getByLabel('Prompt draft')).toHaveValue(/{{workItem.title}}/)
+    await libraryComposer.getByLabel('Work item context').selectOption(demoWorkItems[1].id)
+    await expect(libraryComposer.getByLabel('Prompt draft')).toHaveValue(
+      'Inspect ' + demoWorkItems[1].title + ' on main. Read {{ticket.description}} first.'
+    )
+    await expect(libraryComposer.getByLabel('Destination').locator('option:checked')).toHaveText(threadId + ' · review')
+    await expect(libraryComposer.getByRole('button', { name: 'Send to Codex' })).toBeDisabled()
+    await libraryComposer.getByLabel('Prompt template').selectOption({ label: 'Continue from where you left off' })
+    const selectedPrompt = page.getByRole('dialog', { name: 'Continue from where you left off' })
+    const send = selectedPrompt.getByRole('button', { name: 'Send to Codex' })
+    const text = 'Continue from where you left off. Review the last verified state and complete the next agreed step.'
+    await expect(selectedPrompt.getByLabel('Prompt draft')).toHaveValue(text)
+    await expect(send).toBeEnabled()
+    expect(await application.evaluate(() => Reflect.get(globalThis, 'workbenchSentPrompts'))).toEqual([])
+    await send.click()
+    await expect(selectedPrompt.getByRole('alert')).toHaveText(/working on a turn/)
+    await send.click()
+    await expect(selectedPrompt.getByRole('status')).toHaveText(/Sent to Codex/)
+    await expect(send).toBeDisabled()
+    expect(await application.evaluate(() => Reflect.get(globalThis, 'workbenchSentPrompts'))).toEqual([
+      { id: threadId, text }, { id: threadId, text }
+    ])
+    await selectedPrompt.getByRole('button', { name: 'Close' }).click()
 
     await page.getByRole('button', { name: /Work items/ }).click()
     const inspector = page.getByRole('complementary', { name: 'Work item details' })
+    await inspector.getByRole('button', { name: 'Choose a prompt' }).click()
+    const picker = page.getByRole('dialog', { name: 'Prepare a Codex prompt' })
+    await picker.getByLabel('Prompt template').selectOption({ label: 'Prepare a handover' })
+    const handover = page.getByRole('dialog', { name: 'Prepare a handover' })
+    await expect(handover.getByLabel('Prompt draft')).toHaveValue(new RegExp(demoWorkItems[1].notes))
+    await expect(handover.getByLabel('Destination').locator('option:checked')).toHaveText(threadId + ' · review')
+    await handover.getByRole('button', { name: 'Send to Codex' }).click()
+    await expect(handover.getByRole('status')).toHaveText(/Sent to Codex/)
+    await handover.getByRole('button', { name: 'Close' }).click()
+
     await inspector.getByRole('button', { name: 'Audit checkout' }).click()
     const composer = page.getByRole('dialog', { name: 'Audit checkout' })
     await expect(composer.getByLabel('Destination').locator('option:checked')).toHaveText(threadId + ' · review')
@@ -160,6 +208,16 @@ test('manages templates and hands off only the explicitly selected Codex destina
     await inspector.getByRole('button', { name: /Prepare a handover/ }).click()
     await expect(page.getByRole('dialog', { name: 'Prepare a handover' }).getByLabel('Prompt draft'))
       .toHaveValue(new RegExp(demoWorkItems[1].notes))
+    await handover.getByRole('button', { name: 'Close' }).click()
+
+    await page.getByRole('region', { name: 'Work item list' }).getByRole('button', { name: /Harden checkout retry/ }).click()
+    await inspector.getByRole('button', { name: 'Deliberate and update' }).click()
+    const update = page.getByRole('dialog', { name: 'Deliberate and update' })
+    await expect(update.getByLabel('Prompt draft')).toHaveValue(/progress update for this work item[\s\S]*Harden checkout retry behaviour/)
+    await expect(update.getByLabel('Prompt draft')).toHaveValue(new RegExp(demoWorkItems[0].notes))
+    await expect(update.getByLabel('Destination').locator('option')).toHaveCount(1)
+    await expect(update.getByRole('button', { name: 'Open new draft in Codex' })).toBeEnabled()
+    await expect(update.getByRole('button', { name: 'Send to Codex' })).toHaveCount(0)
   } finally {
     await application?.close()
     await rm(profile, { recursive: true, force: true })
@@ -175,10 +233,16 @@ test('watches saved results, alerts once and keeps the watch after restart', asy
   let application: ElectronApplication | undefined
   try {
     const { rollout } = await createCodexFixture(codexHome)
+    await appendFile(rollout, JSON.stringify({
+      type: 'event_msg', timestamp: new Date().toISOString(),
+      payload: { type: 'task_started', turn_id: turnId, root_turn_id: turnId }
+    }) + '\n')
     const store = openWorkItems(join(profile, 'workbench.sqlite'))
     try {
       store.updatePreferences({ codexReadLocal: true })
       store.save({ ...demoWorkItems[1], conversations: [{ scope: 'local', id: threadId }] })
+      store.save({ ...demoWorkItems[0], updatedAt: '2025-01-01T00:00:00.000Z',
+        conversations: [{ scope: 'local', id: threadId }] })
     } finally {
       store.close()
     }
@@ -192,6 +256,9 @@ test('watches saved results, alerts once and keeps the watch after restart', asy
         alerts.push({ title: this.title, body: this.body })
       }
     })
+    const nav = page.getByRole('navigation').getByRole('button', { name: /^Work items/ })
+    await expect(nav.getByTitle('Pending')).toHaveCount(1)
+    await expect(page.getByRole('region', { name: 'Work item list' }).locator('[data-work-activity="pending"]')).toHaveCount(2)
     const inspector = page.getByRole('complementary', { name: 'Work item details' })
     await inspector.getByRole('button', { name: 'View in Workbench' }).click()
     const detail = page.getByRole('region', { name: 'Conversation details' })
@@ -202,6 +269,13 @@ test('watches saved results, alerts once and keeps the watch after restart', asy
     await appendFile(rollout, JSON.stringify(savedResult('failed', new Date(Date.now() + 20).toISOString())) + '\n')
     await expect(detail.getByRole('button', { name: 'Mark as read' })).toBeVisible({ timeout: 12000 })
     await expect(detail.getByRole('region', { name: 'Saved turn result' }).getByText('Failed', { exact: true })).toBeVisible()
+    await expect(nav.getByTitle('Needs attention')).toHaveCount(1)
+    await expect(nav.getByTitle('Pending')).toHaveCount(0)
+    await expect(nav.getByTitle('Unread response')).toHaveCount(0)
+    await nav.click()
+    const workList = page.getByRole('region', { name: 'Work item list' })
+    await expect(workList.locator('[data-work-activity="attention"]')).toHaveCount(2)
+    await inspector.getByRole('button', { name: 'View in Workbench' }).click()
     expect(await application.evaluate(() => Reflect.get(globalThis, 'workbenchFixtureAlerts'))).toEqual([
       { title: 'Codex saved activity', body: 'A watched turn failed.' }
     ])
@@ -214,6 +288,7 @@ test('watches saved results, alerts once and keeps the watch after restart', asy
     await expect(catalogue.getByRole('button', { name: /Trace checkout retries.*New/ })).toBeVisible()
     await detail.getByRole('button', { name: 'Mark as read' }).click()
     await expect(catalogue.getByText('No matching conversations.')).toBeVisible()
+    await expect(nav.getByTitle('Needs attention')).toHaveCount(0)
     if (process.platform === 'darwin') {
       expect(await application.evaluate(({ app }) => app.dock?.getBadge())).toBe('')
     }
@@ -232,6 +307,7 @@ test('watches saved results, alerts once and keeps the watch after restart', asy
     }
     await page.getByRole('navigation').getByRole('button', { name: /^Archive/ }).click()
     await page.getByRole('button', { name: 'Restore ' + threadTitle }).click()
+    await expect(nav.getByTitle('Unread response')).toHaveCount(1)
     await page.getByRole('navigation').getByRole('button', { name: /^Codex conversations/ }).click()
     await detail.getByRole('button', { name: 'Mark as read' }).click()
     await expect(detail.getByRole('button', { name: 'Mark as read' })).toHaveCount(0)

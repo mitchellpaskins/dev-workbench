@@ -5,13 +5,14 @@ import type { AsanaRef } from '../shared/asana'
 import { AsanaTasks } from './features/asana/Tasks'
 import type { WorkbenchSnapshot } from '../shared/ipc'
 import { CodexCatalogue } from './features/codex/Catalogue'
-import { useCodexWatches } from './features/codex/tracking'
+import { useCodexWatches, useLinkedCodexActivity } from './features/codex/tracking'
 import { Archive } from './features/organisation/Archive'
 import { PrioritySections } from './features/organisation/Sections'
-import { refKey, sourceRef, useOrganisation, workRef } from './features/organisation/organisation'
+import { refKey, sourceRef, useOrganisation, workPriorityRef, workRef } from './features/organisation/organisation'
 import { PromptLibrary } from './features/prompts/Library'
 import { Settings } from './features/settings/Settings'
 import { Splitter, type WidthPreference } from './features/settings/Splitter'
+import { workActivity, WorkActivityDots, workActivityStatuses } from './features/work-items/activity'
 import { Detail } from './features/work-items/Detail'
 import { WorkItemEditor } from './features/work-items/Editor'
 import { matchesWorkItem, sameRef, type WorkFilter } from './features/work-items/work-items'
@@ -86,7 +87,8 @@ export function App() {
     queryFn: () => window.workbench.overview(),
     refetchInterval: (query) => {
       const data = query.state.data
-      return data?.preferences.codexReadLocal || ['connected', 'degraded'].includes(data?.asana.state ?? '') ? 30_000 : false
+      if (['connected', 'degraded'].includes(data?.asana.state ?? '')) return 30_000
+      return data?.preferences.codexReadLocal ? 60_000 : false
     }
   })
   const preferenceMutation = useMutation({
@@ -118,6 +120,9 @@ export function App() {
   const trackingEnabled = snapshot?.mode === 'local' && preferences.codexReadLocal
   const tracking = useCodexWatches(trackingEnabled)
   const watches = trackingEnabled ? tracking.data ?? [] : []
+  const hasLocalLinks = Boolean(snapshot?.workItems.some((item) => item.conversations.some(({ scope }) => scope === 'local')))
+  const trackedLinks = useLinkedCodexActivity(Boolean(trackingEnabled && hasLocalLinks))
+  const linkedActivity = new Map(trackingEnabled ? trackedLinks.data?.map((entry) => [entry.id, entry]) : [])
   const activeWatches = watches.filter(({ id }) => !organisation.archived(sourceRef('codex', { scope: 'local', id })))
   const unreadCodex = activeWatches.filter(({ unread }) => unread).length
   const availableWidth = useSyncExternalStore(subscribeToViewport, viewportWidth)
@@ -128,10 +133,15 @@ export function App() {
   const layoutStyle = { '--sidebar-width': sidebarWidth + 'px', '--detail-width': detailWidth + 'px' } as CSSProperties
 
   const activeItems = snapshot?.workItems.filter(({ id }) => !organisation.archived(workRef(id))) ?? []
+  const statusByItem = new Map(activeItems.map((item) => [item.id, workActivity(item.conversations.map((link) =>
+    link.scope === 'local' && !organisation.archived(sourceRef('codex', link)) ? linkedActivity.get(link.id.toLowerCase()) : undefined
+  ))]))
+  const visibleActivity = new Set([...statusByItem.values()].flat())
+  const navActivity = workActivityStatuses.filter((status) => visibleActivity.has(status))
   const workItemDisplayTitle = (item: WorkItem) => snapshot?.asana.tasks.find(({ ref }) => sameRef(item.asana, ref))?.title || item.title
   const items = activeItems.filter((item) => matchesWorkItem(item, search, filter) ||
     (item.asana && matchesWorkItem({ ...item, title: workItemDisplayTitle(item) }, search, filter)))
-  items.sort((a, b) => organisation.comparePriority(workRef(a.id), workRef(b.id)) ||
+  items.sort((a, b) => organisation.comparePriority(workPriorityRef(a), workPriorityRef(b)) ||
     (preferences.sort === 'title' ? workItemDisplayTitle(a).localeCompare(workItemDisplayTitle(b))
       : b.updatedAt.localeCompare(a.updatedAt)) || a.id.localeCompare(b.id))
   const selected = items.find(({ id }) => id === selectedId) ?? items[0]
@@ -194,7 +204,9 @@ export function App() {
         <div className="brand"><span className="mark" aria-hidden="true">W</span>Workbench</div>
         <nav aria-label="Main navigation">
           <button aria-current={isWork ? 'page' : undefined} onClick={() => show('work-items')}>
-            Work items <span className="count">{activeItems.length}</span>
+            <span>Work items</span><span className="work-nav-status">
+              <WorkActivityDots value={navActivity} /><span className="count">{activeItems.length}</span>
+            </span>
           </button>
           <button aria-current={view === 'asana' ? 'page' : undefined}
             onClick={() => { setAsanaFocus(null); show('asana') }}>My Asana tasks</button>
@@ -259,12 +271,14 @@ export function App() {
                 </label>
               </div>
               {items.length ? (
-                <PrioritySections kind="work-item" items={items} reference={({ id }) => workRef(id)}>
+                <PrioritySections kind="work-item" items={items} reference={workPriorityRef}>
                   {(entries) => <ul>{entries.map((item) => {
                     const ticket = snapshot.asana.tasks.find(({ ref }) => sameRef(item.asana, ref))
+                    const activity = statusByItem.get(item.id) ?? []
                     return <li key={item.id}>
                       <button
-                        className="work-row" aria-pressed={selected?.id === item.id} onClick={() => select(item.id)}
+                        className="work-row" data-work-activity={activity[0]} aria-pressed={selected?.id === item.id}
+                        onClick={() => select(item.id)}
                         style={item.display.color ? { '--item-colour': item.display.color } as CSSProperties : undefined}
                       >
                         <span>{ticket?.title || item.title}</span>
@@ -272,6 +286,7 @@ export function App() {
                           ticket?.project ?? (item.asana ? 'Asana ticket' : 'Independent work'),
                           item.conversations.length === 1 ? '1 conversation' : `${item.conversations.length} conversations`
                         ].join(' · ')}</small>
+                        <WorkActivityDots value={activity} showLabels />
                       </button>
                     </li>
                   })}</ul>}
@@ -295,22 +310,22 @@ export function App() {
                   setAsanaFocus(ref)
                   show('asana')
                 }}
-                browseCodex={openConversation} watches={watches} />
+                browseCodex={openConversation} watches={watches} linkedActivity={linkedActivity} />
             </>}
           </div>
         )}
         {snapshot && organisation.query.data && view === 'asana' && <AsanaTasks
           key={asanaFocus ? JSON.stringify(asanaFocus) : 'assigned'}
-          tasks={snapshot.asana.tasks} items={snapshot.workItems} focus={asanaFocus}
+          snapshot={snapshot} focus={asanaFocus}
           onCache={refreshAsanaCache} onLinked={(item) => updateItems(item.id, item)}
-          onOpenItem={openWorkItem} onOpenConversation={openConversation} codex={snapshot.codex}
+          onOpenItem={openWorkItem} onOpenConversation={openConversation}
         />}
         {snapshot && organisation.query.data && view === 'conversations' && <CodexCatalogue key={codexFocus}
           snapshot={snapshot} refresh={refetch} settings={() => show('settings')} onLinked={(item) => updateItems(item.id, item)}
-          watches={activeWatches} focus={codexFocus} onOpenItem={openWorkItem}
+          watches={activeWatches} linkedActivity={linkedActivity} focus={codexFocus} onOpenItem={openWorkItem}
         />}
         {snapshot && organisation.query.data && view === 'archive' && <Archive snapshot={snapshot} />}
-        {snapshot && view === 'prompts' && <PromptLibrary />}
+        {snapshot && view === 'prompts' && <PromptLibrary snapshot={snapshot} />}
         {snapshot && view === 'integrations' && <Integrations snapshot={snapshot} />}
         {snapshot && view === 'settings' && <Settings
           current={preferences} demo={snapshot.mode === 'demo'} pending={preferenceMutation.isPending} save={preferenceMutation.mutateAsync}

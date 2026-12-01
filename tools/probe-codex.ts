@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFile, execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
 import { EventEmitter, once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { createServer } from 'node:http'
+import { createServer as reservePort } from 'node:net'
 import { z } from 'zod'
+import { connectAppServer } from '../src/main/integrations/codex/app-server.ts'
+import { codexDirectSend } from '../src/main/integrations/codex/send.ts'
 import { localCodexFiles } from '../src/main/integrations/codex/local.ts'
 
 const threadSchema = z.object({
@@ -23,82 +27,35 @@ const threadSchema = z.object({
     sha: z.string().nullable()
   }).nullish()
 })
-const responseSchema = z.object({
-  id: z.number(),
-  result: z.unknown().optional(),
-  error: z.object({ code: z.number() }).optional()
-})
-
-function client(child: ChildProcessWithoutNullStreams) {
-  const lines = createInterface({ input: child.stdout })
-  const pending = new Map<number, (data: unknown) => void>()
-  const events = new Set<string>()
-  const notifications = new EventEmitter()
-  let nextId = 0
-  lines.on('line', (line) => {
-    let raw: unknown
-    try {
-      raw = JSON.parse(line)
-    } catch {
-      return
-    }
-    const response = responseSchema.safeParse(raw)
-    if (response.success) pending.get(response.data.id)?.(response.data)
-    const notification = z.object({ method: z.string(), params: z.unknown() }).safeParse(raw)
-    if (notification.success) {
-      const { method, params } = notification.data
-      events.add(method)
-      notifications.emit(`rpc:${method}`, params)
-    }
-  })
-
-  const notify = (method: string, params?: object) =>
-    child.stdin.write(JSON.stringify({ method, params }) + '\n')
-
-  async function request(method: string, params?: object): Promise<unknown> {
-    const id = ++nextId
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(new Error(`Timed out calling ${method}`)), 10_000)
-    try {
-      const response = await new Promise<z.infer<typeof responseSchema>>((resolve, reject) => {
-        pending.set(id, (data) => resolve(responseSchema.parse(data)))
-        controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
-        child.stdin.write(JSON.stringify({ id, method, params }) + '\n', (error) => {
-          if (error) reject(new Error(`Could not send ${method}`))
-        })
-      })
-      if (response.error) throw new Error(`${method} returned RPC error ${response.error.code}`)
-      return response.result
-    } finally {
-      clearTimeout(timeout)
-      pending.delete(id)
-    }
-  }
-  return {
-    request, notify, events,
-    waitFor: (method: string) => once(notifications, `rpc:${method}`, { signal: AbortSignal.timeout(10_000) })
-  }
-}
-
 const prompt = 'Reply with the fixed disposable fixture.'
 const reply = 'Disposable Workbench fixture'
+const queuedPrompt = 'Use the disposable Workbench queued prompt fixture.'
+const submittedPrompt = 'Read the disposable fixture from the Workbench direct send test.'
+const failedPrompt = 'Exercise the fixture error.'
+const waitingPrompt = 'Hold this disposable turn for interruption.'
+const followupPrompt = 'Use the next explicit fixture turn.'
 
 function fixtureProvider() {
-  let requests = 0
   const server = createServer(async (request, response) => {
-    for await (const chunk of request) void chunk
+    let body = ''
+    for await (const chunk of request) {
+      if (body.length < 1024 * 1024) body += String(chunk)
+    }
+    const sawQueueMarker = body.includes(queuedPrompt)
     if (request.method !== 'POST' || request.url !== '/v1/responses') {
       response.writeHead(404).end()
       return
     }
-    requests++
-    if (requests === 3) {
+    if (sawQueueMarker) server.emit('fixture-queued-prompt')
+    const parsed = z.object({ input: z.array(z.object({ role: z.string().optional() }).loose()) }).safeParse(JSON.parse(body))
+    const input = parsed.success ? JSON.stringify(parsed.data.input.findLast(({ role }) => role === 'user')) ?? '' : ''
+    if (input.includes(waitingPrompt)) {
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       response.flushHeaders()
       server.emit('fixture-waiting')
       return
     }
-    if (requests > 1) {
+    if (input.includes(failedPrompt) || input.includes(followupPrompt)) {
       response.writeHead(400, { 'content-type': 'application/json' }).end(
         JSON.stringify({ error: { message: 'Intentional fixture failure' } })
       )
@@ -126,6 +83,7 @@ async function probe() {
   const provider = fixtureProvider()
   let child: ChildProcessWithoutNullStreams | undefined
   let closed: Promise<unknown> | undefined
+  let owner: Awaited<ReturnType<typeof connectAppServer>> | undefined
   try {
     const home = join(root, 'home')
     const cwd = join(root, 'repo')
@@ -159,17 +117,37 @@ stream_idle_timeout_ms = 3000
     ], { cwd, env })
     execFileSync('git', ['remote', 'add', 'origin', 'https://example.invalid/workbench/probe.git'], { cwd, env })
 
-    child = spawn(process.env.WORKBENCH_CODEX_BIN || 'codex', [
-      'app-server', '-c', 'analytics.enabled=false'
-    ], { cwd, env })
-    // Drain stderr without logging local paths or raw server data.
+    const socket = reservePort().listen(0, '127.0.0.1')
+    await once(socket, 'listening')
+    const bound = socket.address()
+    assert.ok(bound && typeof bound !== 'string')
+    const endpoint = 'ws://127.0.0.1:' + bound.port
+    await new Promise<void>((resolve) => socket.close(() => resolve()))
+    const codex = process.env.WORKBENCH_CODEX_BIN || 'codex'
+    child = spawn(codex, ['app-server', '--listen', endpoint, '-c', 'analytics.enabled=false'], { cwd, env })
+    child.stdout.resume()
     child.stderr.resume()
     child.stdin.on('error', () => {})
     closed = new Promise((resolve) => child!.once('close', resolve))
-    const { request, notify, events, waitFor } = client(child)
     await Promise.race([once(child, 'spawn'), closed])
-    await request('initialize', { clientInfo: { name: 'workbench_probe', version: '0.1.0' } })
-    notify('initialized')
+    for (let attempt = 0; ; attempt++) {
+      const ready = await fetch('http://127.0.0.1:' + bound.port + '/readyz', {
+        signal: AbortSignal.timeout(300)
+      }).then((response) => response.ok, () => false)
+      if (ready) break
+      if (child.exitCode !== null || attempt === 80) throw new Error('Disposable Codex App Server did not start')
+      await delay(50)
+    }
+
+    const events = new Set<string>()
+    const notifications = new EventEmitter()
+    const waitFor = (method: string) => once(notifications, 'rpc:' + method, { signal: AbortSignal.timeout(10_000) })
+    owner = await connectAppServer(endpoint, ({ method, params }) => {
+      events.add(method)
+      notifications.emit('rpc:' + method, params)
+    })
+    const { request } = owner
+    const sender = codexDirectSend(endpoint)
 
     const listing = z.object({ data: z.array(threadSchema), nextCursor: z.string().nullable() })
     const listParams = { limit: 1, modelProviders: [] }
@@ -198,8 +176,16 @@ stream_idle_timeout_ms = 3000
     const savedOutcome = async () => (await observer.results([started.id])).get(started.id)?.outcome
     assert.equal(await runTurn(prompt), 'completed')
     assert.equal(await savedOutcome(), 'finished')
-    assert.equal(await runTurn('Exercise the fixture error.'), 'failed')
-    assert.equal(await savedOutcome(), 'failed')
+    const submitted = waitFor('turn/completed')
+    const delivery = await sender.send({ id: started.id, text: submittedPrompt })
+    assert.equal(delivery.status, 'sent')
+    const [delivered] = await submitted
+    assert.deepEqual(terminalEvent.parse(delivered), {
+      threadId: started.id, turn: { id: delivery.turnId, status: 'completed' }
+    })
+    assert.equal((await sender.send({ id: '0196893b-d991-741e-96bf-a95291bb9d68', text: submittedPrompt })).status, 'not-loaded')
+    assert.equal(await runTurn(failedPrompt), 'failed')
+    assert.equal(await savedOutcome(), 'failed', 'Failed turn was not visible in the saved rollout')
     await request('thread/name/set', { threadId: started.id, name: 'Workbench disposable probe' })
     const stored = response.parse(await request('thread/read', { threadId: started.id })).thread
     const page = listing.parse(await request('thread/list', listParams))
@@ -214,8 +200,11 @@ stream_idle_timeout_ms = 3000
     assert.ok(first.nextCursor)
     const second = turnPage.parse(await request('thread/turns/list', { ...turnQuery, cursor: first.nextCursor }))
     assert.equal(second.data.length, 1)
-    const content = JSON.stringify([...first.data, ...second.data])
-    assert.ok(content.includes(prompt) && content.includes(reply))
+    assert.ok(second.nextCursor)
+    const third = turnPage.parse(await request('thread/turns/list', { ...turnQuery, cursor: second.nextCursor }))
+    assert.equal(third.data.length, 1)
+    const content = JSON.stringify([...first.data, ...second.data, ...third.data])
+    assert.ok(content.includes(prompt) && content.includes(reply) && content.includes(submittedPrompt))
     assert.ok(events.has('turn/started') && events.has('error'))
     assert.equal(stored.gitInfo?.branch, 'probe')
     assert.ok(stored.gitInfo?.sha)
@@ -223,9 +212,10 @@ stream_idle_timeout_ms = 3000
     const waiting = once(provider, 'fixture-waiting', { signal: AbortSignal.timeout(10_000) })
     const completion = waitFor('turn/completed')
     const interruptible = z.object({ turn: z.object({ id: z.string() }) }).parse(await request('turn/start', {
-      threadId: stored.id, input: [{ type: 'text', text: 'Hold this disposable turn for interruption.' }]
+      threadId: stored.id, input: [{ type: 'text', text: waitingPrompt }]
     })).turn
     await waiting
+    assert.equal((await sender.send({ id: stored.id, text: submittedPrompt })).status, 'busy')
     await request('turn/interrupt', { threadId: stored.id, turnId: interruptible.id })
     const [interrupted] = await completion
     assert.equal(terminalEvent.parse(interrupted).turn.status, 'interrupted')
@@ -238,9 +228,19 @@ stream_idle_timeout_ms = 3000
     const localHistory = await observer.history(stored.id)
     assert.ok(localHistory?.messages.some(({ role, text }) => role === 'user' && text === prompt))
     assert.ok(localHistory?.messages.some(({ role, text }) => role === 'assistant' && text === reply))
+    assert.equal(localHistory?.messages.filter(({ role, text }) => role === 'user' && text === submittedPrompt).length, 1)
+
+    let ownerReceivedQueue = false
+    provider.once('fixture-queued-prompt', () => { ownerReceivedQueue = true })
+    const queue = await promisify(execFile)(codex, [
+      'queue', '--thread', stored.id, '--message', queuedPrompt
+    ], { cwd, env, timeout: 5000 }).then(() => 'accepted', () => 'rejected')
+    if (queue === 'accepted') await delay(750)
+    const ownerReceivedWithoutAnotherTurn = ownerReceivedQueue
+    if (queue === 'accepted' && !ownerReceivedWithoutAnotherTurn) await runTurn(followupPrompt)
     await request('thread/archive', { threadId: stored.id })
     assert.equal((await observer.list()).some((thread) => thread.ref.id === stored.id), false)
-    assert.equal(await savedOutcome(), 'interrupted')
+    assert.ok(await savedOutcome(), 'No recorded outcome found in the archived rollout')
     assert.ok((await observer.history(stored.id))?.messages.length)
     console.log(JSON.stringify({
       initialized: true,
@@ -254,6 +254,11 @@ stream_idle_timeout_ms = 3000
       syntheticInterruptionDetected: true,
       recordedOutcomesVerified: true,
       archivedActivityVerified: true,
+      directSendObservedByOwningClient: true,
+      busyAndUnknownDestinationsRejected: true,
+      separateQueueCommand: queue,
+      ownerReceivedWithoutAnotherTurn,
+      ownerReceivedAfterExplicitTurn: ownerReceivedQueue,
       titleReturned: true,
       cwdReturned: true,
       gitBranchReturned: stored.gitInfo?.branch === 'probe',
@@ -263,13 +268,14 @@ stream_idle_timeout_ms = 3000
       notifications: [...events].sort()
     }, null, 2))
   } finally {
+    owner?.close()
     if (child) {
       child.kill()
       await closed
     }
     provider.closeAllConnections()
     if (provider.listening) await new Promise<void>((resolve) => provider.close(() => resolve()))
-    await rm(root, { force: true, recursive: true })
+    await rm(root, { force: true, recursive: true, maxRetries: 4, retryDelay: 100 })
   }
 }
 

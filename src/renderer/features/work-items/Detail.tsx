@@ -1,11 +1,13 @@
 import { asanaRef, type AsanaRef } from '../../../shared/asana'
 import { useAsanaConnection, useAsanaTask } from '../asana/queries'
 import type { ExternalRef, WorkItem } from '../../../shared/domain'
-import { codexOutcomeLabels, type CodexWatch } from '../../../shared/codex-tracking'
+import { codexOutcomeLabels, type CodexWatch, type LinkedCodexActivity } from '../../../shared/codex-tracking'
 import type { WorkbenchSnapshot } from '../../../shared/ipc'
 import { OrganisationControls } from '../organisation/Sections'
-import { sourceRef, useOrganisation, workRef } from '../organisation/organisation'
+import { sourceRef, useOrganisation, workPriorityRef, workRef } from '../organisation/organisation'
 import { Checklist } from '../checklist/Checklist'
+import { useCodexWatchAction } from '../codex/tracking'
+import { workActivity, WorkActivityDots } from './activity'
 import { OpenConversation } from '../codex/desktop'
 import { PromptToolbar } from '../prompts/Toolbar'
 import { sameRef } from './work-items'
@@ -14,11 +16,13 @@ const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', 
 const activityDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 const formatDue = (iso: string) => date.format(new Date(iso))
 
-export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches }: {
+export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches, linkedActivity }: {
   item: WorkItem; snapshot: WorkbenchSnapshot; edit: () => void; manageAsana: (ref: AsanaRef) => void
   browseCodex: (ref: ExternalRef) => void; watches: CodexWatch[]
+  linkedActivity: Map<string, LinkedCodexActivity>
 }) {
   const organisation = useOrganisation()
+  const markSeen = useCodexWatchAction()
   const reference = asanaRef.safeParse(item.asana)
   const connection = useAsanaConnection(snapshot.mode === 'local' && reference.success)
   const asanaLive = Boolean(reference.success && snapshot.mode === 'local' &&
@@ -29,7 +33,8 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
     link,
     archived: organisation.archived(sourceRef('codex', link)),
     data: snapshot.codex.conversations.find(({ ref }) => sameRef(link, ref)),
-    watch: link.scope === 'local' ? watches.find(({ id }) => id === link.id) : undefined
+    watch: link.scope === 'local' ? watches.find(({ id }) => id === link.id.toLowerCase()) : undefined,
+    activity: link.scope === 'local' ? linkedActivity.get(link.id.toLowerCase()) : undefined
   }))
   const checklist = item.asana ? { kind: 'asana' as const, ...item.asana } : workRef(item.id)
   return (
@@ -45,7 +50,8 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
           {item.tags.map((tag, index) => <li key={index} className="pill">{tag}</li>)}
         </ul>}
       </header>
-      <OrganisationControls reference={workRef(item.id)} title={ticket?.title || item.title} />
+      <OrganisationControls reference={workRef(item.id)} priorityReference={workPriorityRef(item)} title={ticket?.title || item.title} />
+      <PromptToolbar item={item} snapshot={snapshot} ticket={ticket} />
       <details open>
         <summary>Asana ticket</summary>
         <p>{ticket ? [ticket.project, ticket.status, ticket.dueOn && `Due ${formatDue(ticket.dueOn)}`].filter(Boolean).join(' · ') : item.asana ? item.asana.scope + ' / ' + item.asana.id : 'No linked ticket'}</p>
@@ -54,7 +60,7 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
       <details open>
         <summary>Codex conversations <span className="count">{conversations.length}</span></summary>
         {conversations.length ? (
-          <ul>{conversations.map(({ link, data, watch, archived }) => (
+          <ul>{conversations.map(({ link, data, watch, archived, activity }) => (
             <li key={JSON.stringify([link.scope, link.id])}>
               {data?.title ?? archived?.title ?? link.id}
               <small>{[data ? null : link.scope, link.role, archived && 'Archived', data?.execution.status, data?.execution.evidence === 'inferred' && 'Inferred'].filter(Boolean).join(' · ')}</small>
@@ -62,16 +68,21 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
               {watch?.result && <small className={watch.unread ? 'new-result' : undefined}>
                 Saved result · {codexOutcomeLabels[watch.result.outcome]}{watch.unread && ' · New'}
               </small>}
+              {!archived && <WorkActivityDots value={workActivity([activity])} showLabels />}
               <div className="button-group codex-link-actions">
+                {!archived && activity?.unread && activity.result && <button type="button" className="action" disabled={markSeen.isPending}
+                  onClick={() => activity.result && markSeen.mutate({ action: 'seen', id: activity.id, turnId: activity.result.turnId })}>
+                  Mark as read
+                </button>}
                 <OpenConversation reference={link} available={snapshot.codex.capabilities.openInDesktop === 'available'} />
                 {(data || archived) && <button type="button" className="action" onClick={() => browseCodex(link)}>View in Workbench</button>}
               </div>
             </li>
           ))}</ul>
         ) : <p>No linked conversations</p>}
+        {markSeen.error && <p className="error-text" role="alert">{markSeen.error.message}</p>}
       </details>
       <Checklist key={JSON.stringify(checklist)} owner={checklist} />
-      <PromptToolbar item={item} snapshot={snapshot} ticket={ticket} />
       <details open>
         <summary>Repository</summary>
         <p>{item.repository?.path ?? 'No repository linked'}</p>

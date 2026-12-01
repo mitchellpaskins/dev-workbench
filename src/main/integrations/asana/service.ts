@@ -6,7 +6,7 @@ import type { TokenVault } from './credentials'
 import { asanaClient, taskPermalink } from './client'
 import { AsanaError, asanaHttp } from './http'
 
-const interval = 5 * 60_000
+const interval = 60_000
 const failureInterval = 60_000
 const developerSettings = 'https://app.asana.com/0/my-apps'
 const done = { kind: 'done', value: null } as const
@@ -15,8 +15,8 @@ function publicMessage(error: unknown) {
   return error instanceof AsanaError ? error.message : 'Workbench could not complete the Asana action.'
 }
 
-function cachedSummary({ ref, title, project, status, projectNames, statusNames, dueOn, completed, url }: AsanaTask): AsanaTask {
-  return { ref, title, project, status, projectNames, statusNames, dueOn, completed, url }
+function cachedSummary({ ref, title, project, status, projectNames, statusNames, dueOn, completed, parent, url }: AsanaTask): AsanaTask {
+  return { ref, title, project, status, projectNames, statusNames, dueOn, completed, parent, url }
 }
 
 export function asanaService({
@@ -198,6 +198,10 @@ export function asanaService({
         case 'task': {
           const { client } = await onTask(request.ref)
           return { kind: 'task', value: await client.get(request.ref) }
+        }
+        case 'subtasks': {
+          const { client } = await onTask(request.ref)
+          return { kind: 'subtasks', value: await client.subtasks(request.ref) }
         }
         case 'comments': {
           const { client } = await onTask(request.ref)

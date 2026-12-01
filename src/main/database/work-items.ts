@@ -5,8 +5,8 @@ import {
   type Preferences, type WorkItem, type WorkItemDraft
 } from '../../shared/domain'
 import { checklistMigration, openChecklist } from './checklist'
-import { openCodexWatches } from './codex-watches'
-import { openOrganisation, organisationMigration } from './organisation'
+import { linkedActivityMigration, openCodexWatches } from './codex-watches'
+import { openOrganisation, organisationMigration, sharedAsanaPriorityMigration } from './organisation'
 import { openPrompts } from './prompts'
 import { starterPrompts } from './starter-prompts'
 
@@ -41,7 +41,9 @@ const migrations = [
     unread INTEGER NOT NULL DEFAULT 0 CHECK (unread IN (0, 1))
   ) STRICT;`,
   organisationMigration,
-  checklistMigration
+  checklistMigration,
+  sharedAsanaPriorityMigration,
+  linkedActivityMigration
 ]
 
 function migrate(db: DatabaseSync) {
@@ -104,12 +106,18 @@ export function openWorkItems(filename: string) {
     WHERE singleton = 1
     RETURNING theme, sort, sidebarWidth, detailWidth, codexReadLocal
   `)
+  const linkedCodex = db.prepare(`
+    SELECT DISTINCT lower(json_extract(link.value, '$.id')) AS id
+    FROM work_items, json_each(document, '$.conversations') AS link
+    WHERE json_extract(link.value, '$.scope') = 'local' ORDER BY id
+  `)
   const organisation = openOrganisation(db)
   return {
     prompts: openPrompts(db),
     codexWatches: openCodexWatches(db),
     organise: organisation.command,
     isArchived: organisation.isArchived,
+    linkedCodexIds: () => linkedCodex.all().map(({ id }) => String(id)),
     checklist: openChecklist(db),
     list(): WorkItem[] {
       return select.all().map(({ document }) => decodeWorkItem(document))

@@ -32,11 +32,13 @@ export function PrioritySections<T>({ kind, items, reference, children }: {
       count={groups[section].length}>{children(groups[section])}</CollapsibleSection>)
 }
 
-export function OrganisationControls({ reference, title }: { reference: OrganisationRef; title: string }) {
+export function OrganisationControls({ reference, priorityReference = reference, title }: {
+  reference: OrganisationRef; priorityReference?: OrganisationRef; title: string
+}) {
   const organisation = useOrganisation()
   const action = useOrganisationAction()
   return <div className="organisation-controls">
-    <label>Priority <select aria-label="Priority" value={organisation.priority(reference)} disabled={action.isPending}
+    <label>Priority <select aria-label="Priority" value={organisation.priority(priorityReference)} disabled={action.isPending}
       onChange={(event) => action.mutate({ action: 'priority', ref: reference, priority: priority.parse(event.target.value) })}>
       {priority.options.map((option) => <option value={option} key={option}>{priorityLabels[option]}</option>)}
     </select></label>

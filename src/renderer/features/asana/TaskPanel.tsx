@@ -8,21 +8,22 @@ import { OpenConversation } from '../codex/desktop'
 import { sourceRef, useOrganisation } from '../organisation/organisation'
 import { OrganisationControls } from '../organisation/Sections'
 import { sameRef } from '../work-items/work-items'
+import { AsanaPromptActions } from './PromptActions'
 import { asanaCall, asanaDataKey, taskKey, useAsanaTask } from './queries'
 
 const dated = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 
-export function TaskPanel({ refValue, summary, live, demo, items, codex, onOpenConversation, onLinked, onChanged, onOpenItem }: {
+export function TaskPanel({ refValue, summary, live, demo, snapshot, onOpenConversation, onLinked, onChanged, onOpenItem, onOpenRelated }: {
   refValue: AsanaRef
   summary?: AsanaTask
   live: boolean
   demo: boolean
-  codex: WorkbenchSnapshot['codex']
+  snapshot: WorkbenchSnapshot
   onOpenConversation: (ref: ExternalRef) => void
-  items: WorkItem[]
   onLinked: (item: WorkItem) => void
   onChanged: () => void
   onOpenItem: (id: string) => void
+  onOpenRelated: (ref: ExternalRef) => void
 }) {
   const client = useQueryClient()
   const task = useAsanaTask(refValue, live)
@@ -70,8 +71,10 @@ export function TaskPanel({ refValue, summary, live, demo, items, codex, onOpenC
         </>}
       </section>
       {displayed && <>
+        <AsanaPromptActions task={displayed} snapshot={snapshot} />
+        <TaskRelationships task={displayed} live={live} open={onOpenRelated} />
         <Checklist owner={{ kind: 'asana', ...refValue }} />
-        <WorkItemLink task={displayed} items={items} codex={codex} onLinked={onLinked}
+        <WorkItemLink task={displayed} items={snapshot.workItems} codex={snapshot.codex} onLinked={onLinked}
           onOpen={onOpenItem} onOpenConversation={onOpenConversation} />
       </>}
       {live && task.data && (
@@ -97,6 +100,38 @@ export function TaskPanel({ refValue, summary, live, demo, items, codex, onOpenC
       )}
     </section>
   )
+}
+
+function TaskRelationships({ task, live, open }: { task: AsanaTask; live: boolean; open: (ref: ExternalRef) => void }) {
+  const [expanded, setExpanded] = useState(false)
+  const organisation = useOrganisation()
+  const { scope, id } = task.ref
+  const children = useQuery({
+    queryKey: [...asanaDataKey, 'subtasks', scope, id], enabled: live && expanded, gcTime: 0,
+    queryFn: () => asanaCall({ action: 'subtasks', ref: { scope, id } }, 'subtasks')
+  })
+  const visible = children.data?.filter(({ gid }) => !organisation.archived(sourceRef('asana', { scope, id: gid })))
+  const parentArchived = task.parent && organisation.archived(sourceRef('asana', task.parent.ref))
+  if (!task.parent && !live) return null
+  return <section className="conversation-link" aria-label="Asana task relationships">
+    {task.parent && <p>Parent task{' '}
+      {parentArchived ? <span>{task.parent.title} · Archived in Workbench</span> :
+        <button className="action" type="button" onClick={() => task.parent && open(task.parent.ref)}>
+          {task.parent.title || task.parent.ref.id}
+        </button>}
+    </p>}
+    {live && <details onToggle={(event) => setExpanded(event.currentTarget.open)}>
+      <summary>Incomplete subtasks</summary>
+      {children.isPending && <p role="status">Loading subtasks…</p>}
+      {children.error && <p className="error-text" role="alert">{children.error.message}{' '}
+        <button type="button" className="action" onClick={() => void children.refetch()}>Retry</button>
+      </p>}
+      {visible?.length === 0 && <p className="muted">No incomplete subtasks to display.</p>}
+      {Boolean(visible?.length) && <ul>{visible?.map(({ gid, name }) => (
+        <li key={gid}><button type="button" className="work-row" onClick={() => open({ scope, id: gid })}>{name}</button></li>
+      ))}</ul>}
+    </details>}
+  </section>
 }
 
 function WorkItemLink({ task, items, codex, onLinked, onOpen, onOpenConversation }: {

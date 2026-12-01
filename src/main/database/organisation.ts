@@ -23,10 +23,53 @@ export const organisationMigration = `
   END;
 `
 
+export const sharedAsanaPriorityMigration = `
+  INSERT INTO organisation_entries (kind, scope, id, priority)
+  SELECT 'asana', json_extract(w.document, '$.asana.scope'), json_extract(w.document, '$.asana.id'),
+    CASE WHEN MAX(o.priority = 'high') THEN 'high' ELSE 'low' END
+  FROM work_items w
+  JOIN organisation_entries o ON o.kind = 'work-item' AND o.scope = 'local' AND o.id = w.id
+  WHERE json_type(w.document, '$.asana') = 'object' AND o.priority <> 'normal'
+  GROUP BY json_extract(w.document, '$.asana.scope'), json_extract(w.document, '$.asana.id')
+  ON CONFLICT(kind, scope, id) DO UPDATE SET priority = excluded.priority
+  WHERE organisation_entries.priority = 'normal';
+
+  UPDATE organisation_entries SET priority = 'normal'
+  WHERE kind = 'work-item' AND scope = 'local' AND id IN (
+    SELECT id FROM work_items WHERE json_type(document, '$.asana') = 'object'
+  );
+  DELETE FROM organisation_entries WHERE kind = 'work-item' AND priority = 'normal' AND archived_at IS NULL;
+
+  CREATE TRIGGER seed_asana_priority_on_link AFTER UPDATE OF document ON work_items
+  WHEN json_type(OLD.document, '$.asana') = 'null' AND json_type(NEW.document, '$.asana') = 'object'
+  BEGIN
+    INSERT INTO organisation_entries (kind, scope, id, priority)
+    SELECT 'asana', json_extract(NEW.document, '$.asana.scope'), json_extract(NEW.document, '$.asana.id'), priority
+    FROM organisation_entries WHERE kind = 'work-item' AND scope = 'local' AND id = NEW.id AND priority <> 'normal'
+    ON CONFLICT(kind, scope, id) DO NOTHING;
+    UPDATE organisation_entries SET priority = 'normal' WHERE kind = 'work-item' AND scope = 'local' AND id = NEW.id;
+    DELETE FROM organisation_entries WHERE kind = 'work-item' AND scope = 'local' AND id = NEW.id
+      AND priority = 'normal' AND archived_at IS NULL;
+  END;
+
+  CREATE TRIGGER retain_work_item_priority_on_unlink AFTER UPDATE OF document ON work_items
+  WHEN json_type(OLD.document, '$.asana') = 'object' AND json_type(NEW.document, '$.asana') = 'null'
+  BEGIN
+    INSERT INTO organisation_entries (kind, scope, id, priority)
+    SELECT 'work-item', 'local', NEW.id, priority FROM organisation_entries
+    WHERE kind = 'asana' AND scope = json_extract(OLD.document, '$.asana.scope')
+      AND id = json_extract(OLD.document, '$.asana.id') AND priority <> 'normal'
+    ON CONFLICT(kind, scope, id) DO UPDATE SET priority = excluded.priority;
+  END;
+`
+
 export function openOrganisation(db: DatabaseSync) {
   const entries = db.prepare('SELECT * FROM organisation_entries')
   const sections = db.prepare('SELECT kind, section FROM organisation_sections')
-  const workItem = db.prepare('SELECT 1 FROM work_items WHERE id = ?')
+  const workItem = db.prepare(`
+    SELECT json_extract(document, '$.asana.scope') AS asana_scope,
+      json_extract(document, '$.asana.id') AS asana_id FROM work_items WHERE id = ?
+  `)
   const prioritise = db.prepare(`
     INSERT INTO organisation_entries (kind, scope, id, priority) VALUES (?, ?, ?, ?)
     ON CONFLICT(kind, scope, id) DO UPDATE SET priority = excluded.priority
@@ -54,11 +97,21 @@ export function openOrganisation(db: DatabaseSync) {
       statement.run(kind, section)
     } else if (request.action !== 'read') {
       const { kind, scope, id } = request.ref
-      if (kind === 'work-item' && !workItem.get(id)) throw new Error('Work item no longer exists')
-      if (request.action === 'priority') prioritise.run(kind, scope, id, request.priority)
+      const local = kind === 'work-item' ? workItem.get(id) : null
+      if (kind === 'work-item' && !local) throw new Error('Work item no longer exists')
+      if (request.action === 'priority') {
+        if (typeof local?.asana_scope === 'string' && typeof local.asana_id === 'string') {
+          prioritise.run('asana', local.asana_scope, local.asana_id, request.priority)
+        } else {
+          prioritise.run(kind, scope, id, request.priority)
+          if (kind !== 'asana') prune.run(kind, scope, id)
+        }
+      }
       if (request.action === 'archive') archive.run(kind, scope, id, new Date().toISOString(), request.title)
-      if (request.action === 'restore') restore.run(kind, scope, id)
-      if (request.action !== 'archive') prune.run(kind, scope, id)
+      if (request.action === 'restore') {
+        restore.run(kind, scope, id)
+        if (kind !== 'asana') prune.run(kind, scope, id)
+      }
     }
     return organisationSnapshot.parse({
       entries: entries.all().map(({ kind, scope, id, priority, archived_at, archived_title }) => ({

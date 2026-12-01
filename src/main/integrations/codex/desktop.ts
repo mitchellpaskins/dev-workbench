@@ -10,8 +10,8 @@ const newThreadUrl = 'codex://threads/new'
 export function codexDesktop(home: string, available: () => boolean, openExternal: (url: string) => Promise<void>) {
   const files = localCodexFiles(home)
   return {
-    results: files.results,
-    adapter(readLocal: boolean): CodexAdapter {
+    activity: files.activity,
+    adapter(readLocal: boolean, directSendConfigured = false): CodexAdapter {
       const handoff = available() ? 'available' : 'unavailable'
       return {
         provider: 'codex',
@@ -22,6 +22,7 @@ export function codexDesktop(home: string, available: () => boolean, openExterna
             : { state: 'disconnected', detail: 'No registered Codex Desktop link handler.' },
         capabilities: {
           ...unavailableCodexCapabilities,
+          submit: directSendConfigured ? 'available' : 'unavailable',
           openInDesktop: handoff,
           newDraft: handoff,
           discovery: readLocal ? 'available' : 'unavailable',

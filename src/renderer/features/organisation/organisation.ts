@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { WorkItem } from '../../../shared/domain'
 import { priority } from '../../../shared/organisation'
 import type { OrganisationKind, OrganisationRef, OrganisationRequest, OrganisationSection } from '../../../shared/organisation'
 
@@ -8,6 +9,7 @@ export const workRef = (id: string) => ({ kind: 'work-item' as const, scope: 'lo
 export const sourceRef = (kind: Exclude<OrganisationKind, 'work-item'>, ref: { scope: string; id: string }): OrganisationRef => ({
   kind, scope: ref.scope, id: ref.id
 })
+export const workPriorityRef = ({ id, asana }: WorkItem): OrganisationRef => asana ? sourceRef('asana', asana) : workRef(id)
 const groupKey = ({ kind, section }: OrganisationSection) => JSON.stringify([kind, section])
 
 export function useOrganisation() {
