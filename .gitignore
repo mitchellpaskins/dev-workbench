@@ -1,0 +1,10 @@
+node_modules/
+out/
+playwright-report/
+test-results/
+coverage/
+.DS_Store
+.env
+.env.*
+*.sqlite*
+asana-token.bin
