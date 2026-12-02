@@ -25,7 +25,7 @@ describe('prompt library', () => {
       first.updatePreferences({ theme: 'dark' })
       first.close()
       const previousVersion = new DatabaseSync(file)
-      previousVersion.exec('DROP TRIGGER seed_asana_priority_on_link; DROP TRIGGER retain_work_item_priority_on_unlink; DROP TRIGGER move_work_item_checklist_to_asana; DROP TRIGGER remove_work_item_checklist; DROP TABLE checklist_items; DROP TRIGGER remove_work_item_organisation; DROP TABLE organisation_entries; DROP TABLE organisation_sections; DROP TABLE codex_watches; DROP TABLE prompt_templates; ALTER TABLE preferences DROP COLUMN codexReadLocal; PRAGMA user_version = 2')
+      previousVersion.exec('DROP TABLE project_resources; DROP TABLE project_notes; DROP TABLE project_chats; DROP TABLE project_work_items; DROP TABLE projects; DROP TRIGGER seed_asana_priority_on_link; DROP TRIGGER retain_work_item_priority_on_unlink; DROP TRIGGER move_work_item_checklist_to_asana; DROP TRIGGER remove_work_item_checklist; DROP TABLE checklist_items; DROP TRIGGER remove_work_item_organisation; DROP TABLE organisation_entries; DROP TABLE organisation_sections; DROP TABLE codex_watches; DROP TABLE prompt_templates; ALTER TABLE preferences DROP COLUMN codexReadLocal; ALTER TABLE preferences DROP COLUMN codexManaged; ALTER TABLE preferences DROP COLUMN missionWidth; ALTER TABLE preferences DROP COLUMN sidebarCollapsed; ALTER TABLE preferences DROP COLUMN missionOpen; PRAGMA user_version = 2')
       previousVersion.close()
 
       const store = openWorkItems(file)

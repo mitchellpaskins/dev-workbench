@@ -10,10 +10,18 @@ import { ChatPromptActions } from '../prompts/ChatActions'
 import { sameRef } from '../work-items/work-items'
 import { RecordedResult, useCodexWatchAction } from './tracking'
 import { CopyCodexText, OpenConversation } from './desktop'
+import { LiveChatButton, LiveChatLookup } from './LiveChat'
+import { ContinueDesktop } from './ContinueDesktop'
+import { products } from '../../../shared/product'
+import { ContextView } from '../../Workspace'
+import { useNavigation, type ChatTarget } from '../../navigation'
+import type { LiveRuntime } from '../../../shared/codex-live'
+import { workActivity, WorkActivityDots } from '../work-items/activity'
 
 const activityDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 type Role = (typeof conversationRole.options)[number]
 const conversationKey = ({ ref }: CodexConversation) => refKey(sourceRef('codex', ref))
+export type CatalogueFocus = { key: string; fallback?: CodexConversation }
 
 function groupByRepository(conversations: CodexConversation[]) {
   const groups = new Map<string, CodexConversation[]>()
@@ -26,19 +34,21 @@ function groupByRepository(conversations: CodexConversation[]) {
   return groups
 }
 
-export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches, linkedActivity, focus, onOpenItem }: {
+export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches, linkedActivity, focus, onOpenItem, liveChats, liveStatus }: {
   snapshot: WorkbenchSnapshot
   refresh: () => Promise<unknown>
   settings: () => void
   onLinked: (item: WorkItem) => void
   watches: CodexWatch[]
   linkedActivity: Map<string, LinkedCodexActivity>
-  focus: string
+  focus: CatalogueFocus
   onOpenItem: (id: string) => void
+  liveChats: ChatTarget[]
+  liveStatus: Map<string, LiveRuntime>
 }) {
   const organisation = useOrganisation()
   const [search, setSearch] = useState('')
-  const [selectedId, setSelectedId] = useState(focus)
+  const [selection, setSelection] = useState({ focus, id: focus.key })
   const [filter, setFilter] = useState('all')
   const [refreshing, setRefreshing] = useState(false)
   const available = snapshot.codex.capabilities.discovery === 'available'
@@ -58,7 +68,11 @@ export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches,
   }).sort((a, b) => organisation.comparePriority(sourceRef('codex', a.ref), sourceRef('codex', b.ref)))
   const unavailable = available && !term && ['watched', 'unread'].includes(filter)
     ? watches.filter((watch) => !known.has(watch.id) && (filter !== 'unread' || watch.unread)) : []
-  const selected = conversations.find((conversation) => conversationKey(conversation) === selectedId) ?? conversations[0]
+  const selectedId = selection.focus === focus ? selection.id : focus.key
+  const explicit = selectedId === focus.key && selectedId ? snapshot.codex.conversations.find((conversation) =>
+    conversationKey(conversation) === selectedId && !organisation.archived(sourceRef('codex', conversation.ref))) ?? focus.fallback : undefined
+  const selected = conversations.find((conversation) => conversationKey(conversation) === selectedId) ?? explicit ?? conversations[0]
+  const activeChats = liveChats.filter(({ id, title }) => title.toLowerCase().includes(term) || id.includes(term))
 
   async function update() {
     setRefreshing(true)
@@ -70,17 +84,23 @@ export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches,
   }
 
   return (
-    <div className="prompt-library catalogue">
+    <ContextView sidebar={
       <section className="prompt-list" aria-label="Conversation catalogue">
         <div className="list-tools">
           <input type="search" aria-label="Search conversations" placeholder="Search conversations" value={search}
-            onChange={(event) => setSearch(event.target.value)} />
+            onChange={(event) => { setSearch(event.target.value); setSelection({ focus, id: '' }) }} />
           {available && <button type="button" className="action" onClick={() => void update()} disabled={refreshing}>
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>}
         </div>
+        {snapshot.codex.capabilities.events === 'available' && <div className="button-group">
+          <LiveChatButton />
+          <LiveChatButton chooseWorktree />
+          <LiveChatLookup />
+        </div>}
+        {activeChats.length > 0 && <LiveChatList chats={activeChats} status={liveStatus} />}
         {available && <label className="codex-filter">Show
-          <select value={filter} onChange={(event) => setFilter(event.target.value)}>
+          <select value={filter} onChange={(event) => { setFilter(event.target.value); setSelection({ focus, id: '' }) }}>
             <option value="all">All recent</option>
             <option value="linked">Linked to work</option>
             <option value="watched">Watched ({watches.length})</option>
@@ -103,7 +123,7 @@ export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches,
               <h2>{repository}</h2>
               <ul>{entries.map((conversation) => <li key={conversationKey(conversation)}>
                 <button type="button" className="work-row" aria-pressed={selected === conversation}
-                  onClick={() => setSelectedId(conversationKey(conversation))}>
+                  onClick={() => setSelection({ focus, id: conversationKey(conversation) })}>
                   <span>{conversation.title ?? conversation.ref.id}</span>
                   <small>{activityDate.format(new Date(conversation.updatedAt))}
                     {conversation.ref.scope === 'local' && <WatchLabel watch={watching.get(conversation.ref.id)} />}
@@ -115,11 +135,30 @@ export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches,
         </PrioritySections>
         {unavailable.length > 0 && <UnavailableWatches entries={unavailable} handoff={snapshot.codex.capabilities.openInDesktop === 'available'} />}
       </section>
+    }>
       {selected && <ConversationDetail key={conversationKey(selected)} conversation={selected} snapshot={snapshot} onLinked={onLinked}
         onOpenItem={onOpenItem} watch={selected.ref.scope === 'local' ? watching.get(selected.ref.id) : undefined}
         linked={selected.ref.scope === 'local' ? linkedActivity.get(selected.ref.id) : undefined} />}
-    </div>
+      {!selected && <p className="empty">{snapshot.codex.capabilities.events === 'available' ? 'Select a chat or start a new one.' : 'Select a saved conversation to view its details.'}</p>}
+    </ContextView>
   )
+}
+
+export function LiveChatList({ chats, active, status }: {
+  chats: ChatTarget[]; active?: string; status: Map<string, LiveRuntime>
+}) {
+  const openChat = useNavigation((state) => state.openChat)
+  return <section className="conversation-group" aria-label="Live chats">
+    <h2>Live chats</h2>
+    <ul>{chats.map((chat) => {
+      const runtime = status.get(chat.id)
+      const activity = workActivity([undefined], [runtime])
+      return <li key={chat.id}><button type="button" className="work-row" aria-pressed={chat.id === active}
+        title={chat.id} onClick={() => openChat(chat)}><span>{chat.title}</span>
+        {activity.length > 0 ? <WorkActivityDots value={activity} showLabels /> : runtime && <small>Ready</small>}
+      </button></li>
+    })}</ul>
+  </section>
 }
 
 function WatchLabel({ watch }: { watch?: CodexWatch }) {
@@ -169,6 +208,7 @@ function ConversationDetail({ conversation, snapshot, onLinked, watch, linked: a
   const [historyBusy, setHistoryBusy] = useState(false)
   const item = snapshot.workItems.find(({ id }) => id === taskId)
   const linkedItems = snapshot.workItems.filter((work) => work.conversations.some((entry) => sameRef(entry, conversation.ref)))
+  const transferWork = linkedItems.length === 1 ? linkedItems[0] : undefined
   const linked = item?.conversations.some((entry) => sameRef(entry, conversation.ref))
 
   async function link() {
@@ -215,8 +255,10 @@ function ConversationDetail({ conversation, snapshot, onLinked, watch, linked: a
       </header>
       <OrganisationControls reference={sourceRef('codex', conversation.ref)} title={conversation.title ?? conversation.ref.id} />
       <div className="button-group">
-        <OpenConversation reference={conversation.ref} available={snapshot.codex.capabilities.openInDesktop === 'available'} />
-        {conversation.ref.scope === 'local' && <CopyCodexText
+        {conversation.ref.scope === 'local' && <ContinueDesktop id={conversation.ref.id} workId={transferWork?.id} onLinked={onLinked} />}
+        {snapshot.codex.capabilities.events === 'available' && conversation.ref.scope === 'local' &&
+          <LiveChatButton id={conversation.ref.id} title={conversation.title ?? 'Codex chat'} work={transferWork} />}
+        {products[snapshot.product].sharedCodex && conversation.ref.scope === 'local' && <CopyCodexText
           text={'codex://threads/' + conversation.ref.id} label="Copy conversation link" success="Link copied." />}
       </div>
       <ChatPromptActions chat={conversation.ref} title={conversation.title || conversation.ref.id}

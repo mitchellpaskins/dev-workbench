@@ -1,8 +1,13 @@
 import { z } from 'zod'
+import type { CodexLiveAction, CodexLiveReply } from './codex-live'
+import type { CodexTransferRequest, CodexTransferReply } from './codex-transfer'
+import type { CodexServerAction, CodexServerStatus } from './codex-server'
 import { asanaRequest, type AsanaReply, type AsanaRequest } from './asana'
 import type { CodexIngestInput, CodexIngestReply, CodexSendInput, CodexSendReply } from './codex-send'
 import type { ChecklistRequest, checklistReply } from './checklist'
 import type { OrganisationRequest, OrganisationSnapshot } from './organisation'
+import type { ProjectReply, ProjectRequest } from './projects'
+import type { MissionRequest, MissionSnapshot } from './mission'
 import { codexTrackingRequest, type CodexTrackingReply, type CodexTrackingRequest } from './codex-tracking'
 import {
   asanaTask, codexCapabilities, codexConversation, codexHistory, preferences, promptDraft, promptTemplate,
@@ -16,6 +21,7 @@ export const asanaActionRequest = z.tuple([asanaRequest])
 export const snapshotChannel = 'workbench:overview'
 export const snapshotRequest = z.tuple([])
 export const snapshotSchema = z.strictObject({
+  product: z.enum(['workbench', 'study']),
   mode: z.enum(['local', 'demo']),
   workItems: z.array(workItem),
   preferences,
@@ -36,7 +42,8 @@ export const codexHandoffChannel = 'workbench:codex-handoff'
 export const codexTrackingChannel = 'workbench:codex-tracking'
 export const copyCodexTextChannel = 'workbench:copy-codex-text'
 export const codexTrackingActionRequest = z.tuple([codexTrackingRequest])
-export const copyCodexTextRequest = z.tuple([z.string().min(1).max(16000)])
+export const copyCodexTextLimit = 24000
+export const copyCodexTextRequest = z.tuple([z.string().min(1).max(copyCodexTextLimit)])
 export const copyCodexTextResponse = z.boolean()
 
 const version = workItem.pick({ id: true, updatedAt: true })
@@ -85,8 +92,10 @@ export type CodexHandoffResult = z.infer<typeof codexHandoffResponse>
 export type SaveWorkItemInput = z.infer<typeof saveWorkItemInput>
 export type WorkbenchSnapshot = z.infer<typeof snapshotSchema>
 export interface WorkbenchBridge {
+  mission(request: MissionRequest): Promise<MissionSnapshot>
   organisation(request: OrganisationRequest): Promise<OrganisationSnapshot>
   checklist(request: ChecklistRequest): Promise<z.infer<typeof checklistReply>>
+  projects(request: ProjectRequest): Promise<ProjectReply>
   overview(): Promise<WorkbenchSnapshot>
   asana(request: AsanaRequest): Promise<AsanaReply>
   saveWorkItem(input: SaveWorkItemInput): Promise<z.infer<typeof saveWorkItemResponse>>
@@ -98,6 +107,9 @@ export interface WorkbenchBridge {
   movePrompt(input: z.infer<typeof movePromptInput>): Promise<boolean>
   codexHistory(id: string): Promise<z.infer<typeof codexHistoryResponse>>
   codexIngest(input: CodexIngestInput): Promise<CodexIngestReply>
+  codexLive(request: CodexLiveAction): Promise<CodexLiveReply>
+  codexTransfer(request: CodexTransferRequest): Promise<CodexTransferReply>
+  codexServer(action: CodexServerAction): Promise<CodexServerStatus>
   codexSend(input: CodexSendInput): Promise<CodexSendReply>
   codexHandoff(target: CodexHandoff): Promise<CodexHandoffResult>
   codexTracking(request: CodexTrackingRequest): Promise<CodexTrackingReply>

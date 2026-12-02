@@ -46,9 +46,25 @@ The disposable probe used two independent clients on the same loopback App Serve
 
 **Ingest** is a separate Work item action for an Asana ticket with no linked chats. Workbench requests a persistent chat with `thread/start`, saves its returned ID under the work item, and sends the intake prompt via `turn/start`. An optimistic version check and an atomic ticket-level guard protect the link. An ambiguous initial turn leaves the chat linked. The disposable probe verified the prompt and reply on the exact returned chat ID.
 
+## Live chat on the configured App Server
+
+Workbench holds a shared connection open after creating or resuming a chat. It reads paginated turns from Codex, merges live item updates by turn and item ID, and routes server requests by chat and request ID. Command and file-change approvals use the options the server provides. User questions are answered through their request IDs. Unsupported request types need another client or workflow. A transport failure clears the old pending requests and reconnects. Replay of a pending approval after a disconnect is still unverified.
+
+The disposable probe verified text deltas before completion, two chats running at once, a steer on the original turn, interruption, refusal of a command approval from its owning chat, and recovery of both saved history and a running turn after creating a fresh Workbench connection. It did not use a live account.
+
+The composer reads model and effort from the start or resume response and queries the provider’s visible model catalogue. App Server applies validated model and effort choices on the next turn. A disposable probe verified the selected model, effort and image bytes in the synthetic provider request. Other workspace files are supplied as relative path references in the drafted text.
+
+Queued follow-ups are driven by Workbench’s live connection. A matching successful completion event sends the queued message as a regular turn. The disposable shared-server probe verified one delivery after the original turn completed. Queued messages live in Workbench’s memory and belong to the current App Server session.
+
+## Workbench-managed App Server
+
+Settings can start and stop the private stdio process and begin Codex-managed browser sign-in. A successful start enables startup on subsequent Workbench launches. The managed server uses Workbench’s dedicated profile, separate from the manually configured shared server and Desktop. Electron tests use a disposable executable to verify browser handoff, automatic start, and shutdown. The protocol probe exercises stdio with the installed Codex CLI and a synthetic provider. A live account sign-in has not been verified.
+
+**Continue in Desktop** checks the conventional Desktop profile at `~/.codex` for the same saved chat ID. The fallback reads paged App Server history or a bounded excerpt from local saved history. Workbench saves the Markdown to a user-selected path and opens the documented new-draft URL with a reference to that file and the available checkout path. The Electron test uses disposable profiles and a simulated launch handler to verify both routes and linking a new chat to the original work item. Opening the resulting chat in a signed-in Desktop session remains unverified. [Desktop deep links](https://learn.chatgpt.com/docs/app/commands#deep-links)
+
 ## Linked work item activity
 
-When local discovery is enabled, linked chats are tracked from first observation. Recent unmatched root turn starts appear as **Pending** and clear after 15 minutes without saved activity. A new saved completion appears as **Unread response**. A failure or interruption appears as **Needs attention** until marked as read. These signals come from saved records. Current approval requests and authoritative running status remain in Codex Desktop.
+When local discovery is enabled, linked chats are tracked from first observation. Recent unmatched root turn starts appear as **Pending** and clear after 15 minutes without saved activity. A new saved completion appears as **Unread response**. A failure or interruption appears as **Needs attention** until marked as read. For Workbench live chats, the current server status takes precedence for pending work. Live requests and unread completions also contribute to work-item indicators while Workbench runs.
 
 ## Run the probe
 

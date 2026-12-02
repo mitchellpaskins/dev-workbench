@@ -1,10 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { asanaReply } from '../shared/asana'
+import { codexLiveChannel, codexLiveReply } from '../shared/codex-live'
+import { codexTransferChannel, codexTransferReply } from '../shared/codex-transfer'
+import { codexServerChannel, codexServerStatus } from '../shared/codex-server'
 import { codexIngestChannel, codexIngestReply, codexSendChannel, codexSendReply } from '../shared/codex-send'
 import { codexTrackingReply } from '../shared/codex-tracking'
 import { preferences } from '../shared/domain'
 import { checklistChannel, checklistReply } from '../shared/checklist'
 import { organisationChannel, organisationSnapshot } from '../shared/organisation'
+import { projectChannel, projectReply } from '../shared/projects'
+import { missionChannel, missionSnapshot } from '../shared/mission'
 import {
   asanaChannel,
   codexTrackingChannel, copyCodexTextChannel, copyCodexTextResponse,
@@ -16,11 +21,17 @@ import {
 } from '../shared/ipc'
 
 const bridge: WorkbenchBridge = {
+  async mission(request) {
+    return missionSnapshot.parse(await ipcRenderer.invoke(missionChannel, request))
+  },
   async checklist(request) {
     return checklistReply.parse(await ipcRenderer.invoke(checklistChannel, request))
   },
   async organisation(request) {
     return organisationSnapshot.parse(await ipcRenderer.invoke(organisationChannel, request))
+  },
+  async projects(request) {
+    return projectReply.parse(await ipcRenderer.invoke(projectChannel, request))
   },
   async codexTracking(request) {
     return codexTrackingReply.parse(await ipcRenderer.invoke(codexTrackingChannel, request))
@@ -60,6 +71,15 @@ const bridge: WorkbenchBridge = {
   },
   async codexIngest(input) {
     return codexIngestReply.parse(await ipcRenderer.invoke(codexIngestChannel, input))
+  },
+  async codexLive(request) {
+    return codexLiveReply.parse(await ipcRenderer.invoke(codexLiveChannel, request))
+  },
+  async codexTransfer(request) {
+    return codexTransferReply.parse(await ipcRenderer.invoke(codexTransferChannel, request))
+  },
+  async codexServer(action) {
+    return codexServerStatus.parse(await ipcRenderer.invoke(codexServerChannel, action))
   },
   async codexSend(input) {
     return codexSendReply.parse(await ipcRenderer.invoke(codexSendChannel, input))

@@ -303,6 +303,15 @@ export function localCodexFiles(home: string) {
 
     activity,
 
+    async session(id: string) {
+      const root = await rootPath()
+      if (!root) return null
+      const [file] = await targetedFiles(root, [id])
+      const header = file && await readHeader(root, file)
+      if (!header || guardianSource.safeParse(header.meta.source).success) return null
+      return { cwd: header.meta.cwd || null, branch: header.meta.git?.branch ?? null }
+    },
+
     async history(id: string): Promise<CodexHistory | null> {
       const root = await rootPath()
       if (!root) return null

@@ -3,8 +3,10 @@ import { promptActions, draftPromptAction, type PromptAction } from '../../../sh
 import type { AsanaTask, CodexConversation, ExternalRef, PromptTemplate, TodoistTask, WorkItem } from '../../../shared/domain'
 import type { CodexIngestReply, CodexSendReply } from '../../../shared/codex-send'
 import type { CodexHandoffResult, WorkbenchSnapshot } from '../../../shared/ipc'
+import { products } from '../../../shared/product'
 import { findVariables, promptContext, resolvePrompt } from '../../../shared/prompt-context'
 import { canOpenConversation, CopyCodexText, handoffMessage } from '../codex/desktop'
+import { useChatWorktree } from '../codex/ChatWorktree'
 import { useAsanaConnection, useAsanaTask } from '../asana/queries'
 import { sourceRef, useOrganisation, workRef } from '../organisation/organisation'
 import { sameRef } from '../work-items/work-items'
@@ -13,7 +15,7 @@ import { usePromptLibrary } from './queries'
 const sendMessages: Record<CodexSendReply['status'], string> = {
   sent: 'Sent to Codex. The App Server started a turn.',
   busy: 'This chat is working on a turn. Wait for it to finish and try again.',
-  'not-loaded': 'Open this chat on the configured Codex App Server, then try again.',
+  'not-loaded': 'Open the live chat on the configured Codex App Server, then try again.',
   unavailable: 'Workbench could not connect to the configured Codex App Server.',
   rejected: 'Codex declined the message. Check the chat before trying again.',
   unconfirmed: 'Delivery is unconfirmed. Check the chat before sending this prompt again.'
@@ -47,6 +49,7 @@ export function PromptComposer({ item: fixedItem, snapshot, template: initialTem
   close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const product = products[snapshot.product]
   const organisation = useOrganisation()
   const { data, isPending: loadingTemplates, isError: templateError } = usePromptLibrary(!action)
   const templates = data ?? (initialTemplate ? [initialTemplate] : [])
@@ -68,8 +71,12 @@ export function PromptComposer({ item: fixedItem, snapshot, template: initialTem
   const [destinationChoice, setDestination] = useState<string>()
   const isIngest = action === 'ingest' && Boolean(onIngested)
   const destination = chat ? threadKey(chat) : isIngest ? newDestination :
-    destinationChoice ?? (item ? preferred?.key ?? options[0]?.key : undefined) ?? newDestination
+    destinationChoice ?? (item || !product.sharedCodex ? preferred?.key ?? options[0]?.key : undefined) ??
+    (product.sharedCodex ? newDestination : '')
   const selected = options.find(({ key }) => key === destination)
+  const checkoutId = selected && canOpenConversation(selected.link) ? selected.link.id : ''
+  const checkout = useChatWorktree(checkoutId, Boolean(checkoutId))
+  const worktree = checkout.data
   const ticketRef = item?.asana ?? null
   const asana = useAsanaConnection(!fixedItem && Boolean(ticketRef) && snapshot.mode === 'local')
   const details = useAsanaTask(ticketRef, !fixedItem && Boolean(ticketRef &&
@@ -84,9 +91,11 @@ export function PromptComposer({ item: fixedItem, snapshot, template: initialTem
   const [edited, setEdited] = useState<string>()
   const tasks = item?.todoist.map((link) => snapshot.todoist.tasks.find(({ ref }) => sameRef(link, ref)))
     .filter((task): task is TodoistTask => Boolean(task))
+  const checkoutItem = item && worktree ? { ...item, repository: { path: worktree.cwd, branches: [worktree.branch] } } : item
   const resolution: { text: string; missing: string[] } = action
-    ? { text: draftPromptAction(action, { item, ticket: contextTicket }), missing: [] }
-    : resolvePrompt(template?.body ?? '', promptContext(item, contextTicket, selected?.conversation, tasks))
+    ? { text: draftPromptAction(action, { item: checkoutItem, ticket: contextTicket }), missing: [] }
+    : resolvePrompt(template?.body ?? '', promptContext(item, contextTicket, selected?.conversation, tasks,
+      worktree ? { path: worktree.cwd, branch: worktree.branch } : undefined))
   const text = edited ?? resolution.text
   const missing = edited === undefined ? resolution.missing : findVariables(edited).filter((name) => resolution.missing.includes(name))
   const isNew = destination === newDestination
@@ -95,8 +104,9 @@ export function PromptComposer({ item: fixedItem, snapshot, template: initialTem
     ? snapshot.codex.capabilities.newDraft === 'available'
     : snapshot.codex.capabilities.openInDesktop === 'available' && Boolean(selected && canOpenConversation(selected.link))
   const directAvailable = snapshot.codex.capabilities.submit === 'available' && selected && canOpenConversation(selected.link)
-  const validText = Boolean(text.trim()) && text.length <= 16000 && missing.length === 0
-  const canSend = directAvailable && validText && showText && delivery !== 'sent' && delivery !== 'unconfirmed'
+  const validText = Boolean(text.trim()) && text.length <= 16000 && missing.length === 0 &&
+    !(checkoutId && (checkout.isPending || checkout.isError))
+  const canSend = directAvailable && !worktree?.removed && validText && showText && delivery !== 'sent' && delivery !== 'unconfirmed'
   const roleMismatch = selected?.link.role && Boolean(template?.roles.length) && !template?.roles.includes(selected.link.role)
 
   useLayoutEffect(() => {
@@ -198,7 +208,7 @@ export function PromptComposer({ item: fixedItem, snapshot, template: initialTem
             {options.map(({ key, conversation, link }) => (
               <option value={key} key={key}>{conversation?.title ?? link.id} · {link.role ?? link.scope}</option>
             ))}
-            <option value={newDestination}>New Codex chat · draft</option>
+            {product.sharedCodex && <option value={newDestination}>New Codex chat · draft</option>}
           </select>
         </label>}
         {isNew ? (
@@ -207,8 +217,9 @@ export function PromptComposer({ item: fixedItem, snapshot, template: initialTem
               ? snapshot.codex.capabilities.create === 'available'
                 ? 'Workbench will create a chat on the shared Codex App Server, link it to this work item, and send the intake prompt.'
                 : 'Connect Workbench to a shared Codex App Server to create and link the chat.'
-              : 'Codex Desktop will open a new composer. Send it there when ready.' +
-                (item ? ' You can then link the resulting conversation to this work item.' : '')}</p>
+              : product.sharedCodex ? 'Codex Desktop will open a new composer. Send it there when ready.' +
+                (item ? ' You can then link the resulting conversation to this work item.' : '')
+                : 'Create a chat in The Study, then select it or copy this draft.'}</p>
             {item?.repository && <label className="check-field"><input type="checkbox" checked={usePath}
               onChange={(event) => { setUsePath(event.target.checked); setResult(undefined) }} disabled={busy} />Use repository path</label>}
             {isNew && usePath && item?.repository && <code className="wrap-text">{item?.repository.path}</code>}
@@ -216,11 +227,14 @@ export function PromptComposer({ item: fixedItem, snapshot, template: initialTem
         ) : (
           directAvailable
             ? <p className="muted">Send directly when this chat is open and idle on the configured Codex App Server.</p>
-            : <p className="muted">Copy the draft, then open the selected conversation and paste it into Codex Desktop.</p>
+            : <p className="muted">{product.sharedCodex ? 'Copy the draft, then open the selected conversation and paste it into Codex Desktop.'
+              : 'Open a live chat in The Study to send a prompt.'}</p>
         )}
-        {template?.submission === 'immediate' && !directAvailable && <p className="muted">This template prefers direct sending. Choose a chat on the configured App Server to send it from Workbench.</p>}
+        {template?.submission === 'immediate' && !directAvailable && <p className="muted">This template prefers direct sending. Choose a chat on the configured App Server to send it from {product.name}.</p>}
         {roleMismatch && <p className="muted">This template is usually used for {template?.roles.join(', ')}.</p>}
-        {!isIngest && !available && <p className="muted">{snapshot.mode === 'demo' ? 'Desktop handoff is unavailable in demo mode.' : 'Desktop handoff is unavailable for this destination.'}</p>}
+        {checkoutId && checkout.isError && <p className="error-text" role="alert">Could not verify this chat’s checkout. Reopen the prompt and try again.</p>}
+        {worktree?.removed && <p className="muted">This chat’s worktree was removed.</p>}
+        {product.sharedCodex && !isIngest && !available && <p className="muted">{snapshot.mode === 'demo' ? 'Desktop handoff is unavailable in demo mode.' : 'Desktop handoff is unavailable for this destination.'}</p>}
         {showText ? (
           <label>Prompt draft
             <textarea rows={9} maxLength={16000} value={text} disabled={busy} onChange={(event) => {
@@ -253,7 +267,7 @@ export function PromptComposer({ item: fixedItem, snapshot, template: initialTem
           {isIngest && <button type="button" className="action primary" onClick={() => void ingest()}
             disabled={busy || !validText || snapshot.codex.capabilities.create !== 'available' ||
               ingestResult?.status === 'linked' || ingestResult?.status === 'unconfirmed'}>Create and link chat</button>}
-          {!isIngest && <button type="button" className={directAvailable ? 'action' : 'action primary'} onClick={() => void open()}
+          {product.sharedCodex && !isIngest && <button type="button" className={directAvailable ? 'action' : 'action primary'} onClick={() => void open()}
             disabled={busy || noDestination || !available || (isNew && !validText)}>
             {isNew ? 'Open new draft in Codex' : 'Open selected conversation'}
           </button>}

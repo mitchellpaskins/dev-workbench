@@ -1,4 +1,5 @@
 import type { LinkedCodexActivity } from '../../../shared/codex-tracking'
+import type { LiveRuntime } from '../../../shared/codex-live'
 
 export const workActivityLabels = {
   attention: 'Needs attention',
@@ -8,10 +9,13 @@ export const workActivityLabels = {
 export type WorkActivityStatus = keyof typeof workActivityLabels
 export const workActivityStatuses = ['attention', 'unread', 'pending'] as const
 
-export function workActivity(entries: (LinkedCodexActivity | undefined)[]) {
+export function workActivity(entries: (LinkedCodexActivity | undefined)[], live: (LiveRuntime | undefined)[] = []) {
   const found = new Set<WorkActivityStatus>()
-  for (const activity of entries) {
-    if (activity?.pending) found.add('pending')
+  for (const [index, activity] of entries.entries()) {
+    const runtime = live[index]
+    if (runtime?.running ?? activity?.pending) found.add('pending')
+    if (runtime?.attention) found.add('attention')
+    if (runtime?.unread) found.add(runtime.failed ? 'attention' : 'unread')
     if (activity?.unread && activity.result) found.add(activity.result.outcome === 'finished' ? 'unread' : 'attention')
   }
   return workActivityStatuses.filter((status) => found.has(status))

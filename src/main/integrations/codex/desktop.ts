@@ -10,12 +10,17 @@ const newThreadUrl = 'codex://threads/new'
 export function codexDesktop(home: string, available: () => boolean, openExternal: (url: string) => Promise<void>) {
   const files = localCodexFiles(home)
   return {
+    available,
+    session: files.session,
+    savedHistory: files.history,
     activity: files.activity,
     adapter(readLocal: boolean, directSendConfigured = false): CodexAdapter {
       const handoff = available() ? 'available' : 'unavailable'
       return {
         provider: 'codex',
-        status: readLocal
+        status: directSendConfigured
+          ? { state: 'connected', detail: 'A local App Server is configured. Open a live chat to connect.' }
+          : readLocal
           ? { state: 'read-only', detail: 'Read-only local session catalogue. Live execution status is unavailable.' }
           : handoff === 'available'
             ? { state: 'handoff', detail: 'Desktop handoff available. Local discovery is off.' }
@@ -24,6 +29,9 @@ export function codexDesktop(home: string, available: () => boolean, openExterna
           ...unavailableCodexCapabilities,
           create: directSendConfigured ? 'available' : 'unavailable',
           submit: directSendConfigured ? 'available' : 'unavailable',
+          steer: directSendConfigured ? 'available' : 'unavailable',
+          interrupt: directSendConfigured ? 'available' : 'unavailable',
+          events: directSendConfigured ? 'available' : 'unavailable',
           openInDesktop: handoff,
           newDraft: handoff,
           discovery: readLocal ? 'available' : 'unavailable',

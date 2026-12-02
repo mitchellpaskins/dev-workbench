@@ -23,9 +23,12 @@ export function resolvePrompt(body: string, context: Readonly<Record<string, str
   return { text, missing: [...missing] }
 }
 
-export function promptContext(item?: WorkItem, ticket?: AsanaTask, conversation?: CodexConversation, tasks: TodoistTask[] = []) {
+export function promptContext(
+  item?: WorkItem, ticket?: AsanaTask, conversation?: CodexConversation, tasks: TodoistTask[] = [],
+  checkout?: { path: string; branch: string }
+) {
   const branches = item?.repository?.branches ?? []
-  const branch = conversation?.git?.branch ?? (branches.length === 1 ? branches[0] : undefined)
+  const branch = checkout?.branch ?? conversation?.git?.branch ?? (branches.length === 1 ? branches[0] : undefined)
   return {
     'ticket.title': ticket?.title,
     'ticket.description': ticket?.description,
@@ -34,7 +37,7 @@ export function promptContext(item?: WorkItem, ticket?: AsanaTask, conversation?
     'ticket.acceptanceCriteria': ticket?.acceptanceCriteria,
     'workItem.title': item?.title ?? ticket?.title,
     'workItem.notes': item?.notes || (item || ticket ? 'None' : undefined),
-    'repository.path': item?.repository?.path,
+    'repository.path': checkout?.path ?? item?.repository?.path,
     'repository.branch': branch,
     'conversation.title': conversation?.title ?? undefined,
     'todoist.openTasks': item?.todoist.length === tasks.length

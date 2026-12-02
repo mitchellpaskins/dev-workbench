@@ -27,6 +27,20 @@ export const checklistMigration = `
   END;
 `
 
+export const projectChecklistMigration = `
+  DROP TRIGGER move_work_item_checklist_to_asana;
+  DROP TRIGGER remove_work_item_checklist;
+  DROP INDEX checklist_owner;
+  ALTER TABLE checklist_items RENAME TO previous_checklist_items;
+  ${checklistMigration.replace("IN ('asana', 'work-item')", "IN ('asana', 'work-item', 'project')")}
+  INSERT INTO checklist_items SELECT * FROM previous_checklist_items ORDER BY position;
+  DROP TABLE previous_checklist_items;
+  CREATE TRIGGER remove_project_checklist AFTER DELETE ON projects
+  BEGIN
+    DELETE FROM checklist_items WHERE owner_kind = 'project' AND owner_scope = 'local' AND owner_id = OLD.id;
+  END;
+`
+
 export function openChecklist(db: DatabaseSync) {
   const workItem = db.prepare('SELECT 1 FROM work_items WHERE id = ?')
   const owner = 'owner_kind = ? AND owner_scope = ? AND owner_id = ?'
@@ -43,6 +57,8 @@ export function openChecklist(db: DatabaseSync) {
     try {
       let changes: number | bigint = 1
       if (ref.kind === 'work-item' && !workItem.get(ref.id)) changes = 0
+      else if (ref.kind === 'project' && !db.prepare('SELECT 1 FROM projects WHERE id = ? AND (archived_at IS NULL OR ?)')
+        .get(ref.id, Number(request.action === 'list'))) changes = 0
       else if (request.action === 'add') changes = add.run(...args, randomUUID(), request.text).changes
       else if (request.action === 'rename') changes = rename.run(request.text, ...args, request.id, request.previous).changes
       else if (request.action === 'set') changes = set.run(Number(request.done), ...args, request.id).changes

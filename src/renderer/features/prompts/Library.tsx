@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { ContextView } from '../../Workspace'
 import { conversationRole, promptDraft, type PromptDraft, type PromptTemplate } from '../../../shared/domain'
 import type { WorkbenchSnapshot } from '../../../shared/ipc'
 import { contextVariables, findVariables } from '../../../shared/prompt-context'
@@ -27,7 +28,7 @@ export function PromptLibrary({ snapshot }: { snapshot: WorkbenchSnapshot }) {
   const position = templates.findIndex((entry) => entry.id === template?.id)
 
   return (
-    <div className="prompt-library">
+    <ContextView sidebar={
       <section className="prompt-list" aria-label="Templates">
         <div className="list-tools">
           <input type="search" aria-label="Search templates" placeholder="Search templates" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -46,6 +47,7 @@ export function PromptLibrary({ snapshot }: { snapshot: WorkbenchSnapshot }) {
           </li>
         ))}</ul>
       </section>
+    }>
       {(!isPending || editing) && <TemplateEditor
         key={template ? template.id + template.updatedAt : 'new'}
         template={template ?? null} position={position} count={templates.length}
@@ -54,7 +56,7 @@ export function PromptLibrary({ snapshot }: { snapshot: WorkbenchSnapshot }) {
         choose={(next) => { setSearch(''); setEditing({ template: next }) }}
       />}
       {composing && <PromptComposer snapshot={snapshot} template={composing} close={() => setComposing(undefined)} />}
-    </div>
+    </ContextView>
   )
 }
 

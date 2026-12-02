@@ -69,6 +69,7 @@ export function Splitter({ preference, panelId, label, width, maxWidth, reverse 
       aria-label={label}
       aria-orientation="vertical"
       aria-controls={panelId}
+      aria-disabled={pending}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}

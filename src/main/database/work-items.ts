@@ -4,11 +4,14 @@ import {
   preferences, workItem,
   type Preferences, type WorkItem, type WorkItemDraft
 } from '../../shared/domain'
-import { checklistMigration, openChecklist } from './checklist'
+import { checklistMigration, openChecklist, projectChecklistMigration } from './checklist'
+import { openProjects, projectsMigration } from './projects'
+import { openMission, missionMigration } from './mission'
 import { linkedActivityMigration, openCodexWatches } from './codex-watches'
 import { openOrganisation, organisationMigration, sharedAsanaPriorityMigration } from './organisation'
 import { openPrompts } from './prompts'
 import { starterPrompts } from './starter-prompts'
+import { chatWorktree, type ChatWorktree } from '../../shared/codex-worktree'
 
 const migrations = [
   `CREATE TABLE work_items (
@@ -43,7 +46,17 @@ const migrations = [
   organisationMigration,
   checklistMigration,
   sharedAsanaPriorityMigration,
-  linkedActivityMigration
+  linkedActivityMigration,
+  'ALTER TABLE preferences ADD COLUMN codexManaged INTEGER NOT NULL DEFAULT 0 CHECK (codexManaged IN (0, 1));',
+  `CREATE TABLE IF NOT EXISTS codex_worktrees (
+    id TEXT PRIMARY KEY NOT NULL,
+    document TEXT NOT NULL CHECK (json_valid(document))
+  ) STRICT;`,
+  `ALTER TABLE preferences ADD COLUMN missionWidth INTEGER NOT NULL DEFAULT 240;
+  ALTER TABLE preferences ADD COLUMN sidebarCollapsed INTEGER NOT NULL DEFAULT 0 CHECK (sidebarCollapsed IN (0, 1));
+  ALTER TABLE preferences ADD COLUMN missionOpen INTEGER NOT NULL DEFAULT 0 CHECK (missionOpen IN (0, 1));`,
+  projectsMigration + projectChecklistMigration,
+  missionMigration
 ]
 
 function migrate(db: DatabaseSync) {
@@ -75,7 +88,8 @@ export interface WorkItems {
 
 type WorkItemVersion = Pick<WorkItem, 'id' | 'updatedAt'>
 function decodePreferences(row: Record<string, unknown> | undefined) {
-  return preferences.parse({ ...row, codexReadLocal: row?.codexReadLocal === 1 })
+  return preferences.parse({ ...row, codexReadLocal: row?.codexReadLocal === 1,
+    sidebarCollapsed: row?.sidebarCollapsed === 1, missionOpen: row?.missionOpen === 1 })
 }
 
 const decodeWorkItem = (document: unknown) => workItem.parse(JSON.parse(String(document)))
@@ -83,6 +97,7 @@ const decodeWorkItem = (document: unknown) => workItem.parse(JSON.parse(String(d
 export function openWorkItems(filename: string) {
   const db = new DatabaseSync(filename, { timeout: 5000 })
   try {
+    db.exec('PRAGMA foreign_keys = ON')
     migrate(db)
     db.exec('PRAGMA journal_mode = WAL')
   } catch (error) {
@@ -99,18 +114,29 @@ export function openWorkItems(filename: string) {
     INSERT INTO work_items (id, updated_at, document) VALUES (?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, document = excluded.document
   `)
-  const readSettings = db.prepare('SELECT theme, sort, sidebarWidth, detailWidth, codexReadLocal FROM preferences WHERE singleton = 1')
+  const settingsFields = 'theme, sort, sidebarWidth, detailWidth, codexReadLocal, missionWidth, sidebarCollapsed, missionOpen'
+  const readSettings = db.prepare(`SELECT ${settingsFields} FROM preferences WHERE singleton = 1`)
+  const readManagedCodex = db.prepare('SELECT codexManaged FROM preferences WHERE singleton = 1')
+  const writeManagedCodex = db.prepare('UPDATE preferences SET codexManaged = ? WHERE singleton = 1')
+  const readChatWorktree = db.prepare('SELECT document FROM codex_worktrees WHERE id = ?')
+  const writeChatWorktree = db.prepare(`
+    INSERT INTO codex_worktrees(id, document) VALUES(?, ?)
+    ON CONFLICT(id) DO UPDATE SET document = excluded.document
+  `)
   const writeSettings = db.prepare(`
     UPDATE preferences SET theme = COALESCE(?, theme), sort = COALESCE(?, sort),
       sidebarWidth = COALESCE(?, sidebarWidth), detailWidth = COALESCE(?, detailWidth),
-      codexReadLocal = COALESCE(?, codexReadLocal)
+      codexReadLocal = COALESCE(?, codexReadLocal), missionWidth = COALESCE(?, missionWidth),
+      sidebarCollapsed = COALESCE(?, sidebarCollapsed), missionOpen = COALESCE(?, missionOpen)
     WHERE singleton = 1
-    RETURNING theme, sort, sidebarWidth, detailWidth, codexReadLocal
+    RETURNING ${settingsFields}
   `)
   const linkedCodex = db.prepare(`
     SELECT DISTINCT lower(json_extract(link.value, '$.id')) AS id
     FROM work_items, json_each(document, '$.conversations') AS link
-    WHERE json_extract(link.value, '$.scope') = 'local' ORDER BY id
+    WHERE json_extract(link.value, '$.scope') = 'local'
+    UNION SELECT project_chats.chat_id FROM project_chats INNER JOIN projects ON projects.id = project_chats.project_id
+    WHERE projects.archived_at IS NULL ORDER BY id
   `)
   const ticketHasChat = db.prepare(`
     SELECT 1 FROM work_items WHERE json_extract(document, '$.asana.scope') = ?
@@ -133,6 +159,8 @@ export function openWorkItems(filename: string) {
   `)
   const organisation = openOrganisation(db)
   return {
+    mission: openMission(db),
+    projects: openProjects(db),
     prompts: openPrompts(db),
     codexWatches: openCodexWatches(db),
     organise: organisation.command,
@@ -180,11 +208,21 @@ export function openWorkItems(filename: string) {
     readPreferences(): Preferences {
       return decodePreferences(readSettings.get())
     },
+    managedCodexEnabled: () => readManagedCodex.get()?.codexManaged === 1,
+    rememberManagedCodex: (enabled: boolean) => { writeManagedCodex.run(Number(enabled)) },
+    chatWorktree(id: string): ChatWorktree | null {
+      const row = readChatWorktree.get(id)
+      return row ? chatWorktree.parse(JSON.parse(String(row.document))) : null
+    },
+    rememberChatWorktree(id: string, value: ChatWorktree) {
+      writeChatWorktree.run(id, JSON.stringify(chatWorktree.parse(value)))
+    },
     updatePreferences(input: Partial<Preferences>): Preferences {
-      const { theme, sort, sidebarWidth, detailWidth, codexReadLocal } = preferences.partial().parse(input)
+      const { theme, sort, sidebarWidth, detailWidth, codexReadLocal, missionWidth, sidebarCollapsed, missionOpen } = preferences.partial().parse(input)
       return decodePreferences(writeSettings.get(
         theme ?? null, sort ?? null, sidebarWidth ?? null, detailWidth ?? null,
-        codexReadLocal === undefined ? null : Number(codexReadLocal)
+        codexReadLocal === undefined ? null : Number(codexReadLocal), missionWidth ?? null,
+        sidebarCollapsed === undefined ? null : Number(sidebarCollapsed), missionOpen === undefined ? null : Number(missionOpen)
       ))
     },
     close: () => db.close()

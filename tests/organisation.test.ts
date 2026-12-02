@@ -85,9 +85,18 @@ it('migrates divergent priorities and shares updates across linked work items an
     const legacy = new DatabaseSync(file)
     try {
       legacy.exec(`
+        DROP TABLE project_resources;
+        DROP TABLE project_notes;
+        DROP TABLE project_chats;
+        DROP TABLE project_work_items;
+        DROP TABLE projects;
         DROP TRIGGER seed_asana_priority_on_link;
         DROP TRIGGER retain_work_item_priority_on_unlink;
         ALTER TABLE codex_watches DROP COLUMN manual;
+        ALTER TABLE preferences DROP COLUMN codexManaged;
+        ALTER TABLE preferences DROP COLUMN missionWidth;
+        ALTER TABLE preferences DROP COLUMN sidebarCollapsed;
+        ALTER TABLE preferences DROP COLUMN missionOpen;
         PRAGMA user_version = 6;
       `)
       const insert = legacy.prepare('INSERT INTO organisation_entries VALUES (?, ?, ?, ?, ?, ?)')

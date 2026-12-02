@@ -10,7 +10,11 @@ declare global {
 }
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 30_000, retry: false } }
+  // The renderer talks to local IPC. Main handles network failures and cached provider data.
+  defaultOptions: {
+    queries: { staleTime: 30_000, retry: false, networkMode: 'always' },
+    mutations: { networkMode: 'always' }
+  }
 })
 
 createRoot(document.getElementById('root')!).render(

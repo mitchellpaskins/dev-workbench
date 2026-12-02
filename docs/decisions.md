@@ -44,3 +44,11 @@ Poll the saved activity of watched local conversations from main while Workbench
 ## 010 · Keep daily organisation in Workbench
 
 Asana remains authoritative for task fields and Codex remains authoritative for chats. Store Workbench priority, archive and checklist data locally. Preserve scoped IDs, links and provider records when archiving. Share one checklist between an Asana task and its Workbench companions. Expose job-level edits through the desktop UI and a local command for Codex. Preserve legacy Todoist references in existing data.
+
+## 011 · Run a private Codex App Server after opt-in
+
+Use the Codex CLI’s stdio transport and give the child a dedicated Codex home and default working directory. Codex handles browser OAuth and stores its credentials in the OS keyring. Workbench sees account status and a validated browser destination through the protocol. An explicit localhost WebSocket configuration continues to use the external server and its profile.
+
+## 012 · Isolate Workbench and The Study at startup
+
+Keep the existing Workbench profile path to preserve the database, Codex credential namespace and absolute worktree paths. Give The Study a fresh profile with a distinct packaged product identity. Gate work integrations in main, including Desktop session discovery and handoff. A Study-to-Desktop transfer can be designed later as an explicit user action.

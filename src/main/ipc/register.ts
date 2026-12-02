@@ -1,11 +1,16 @@
 import type { z } from 'zod'
 import { ipcMain, type BrowserWindow } from 'electron'
 import { asanaReply } from '../../shared/asana'
+import { codexLiveChannel, codexLiveReply, codexLiveRequest } from '../../shared/codex-live'
+import { codexTransferChannel, codexTransferReply, codexTransferRequest } from '../../shared/codex-transfer'
+import { codexServerChannel, codexServerRequest, codexServerStatus } from '../../shared/codex-server'
 import { codexIngestChannel, codexIngestReply, codexIngestRequest, codexSendChannel, codexSendReply, codexSendRequest } from '../../shared/codex-send'
 import { codexTrackingReply } from '../../shared/codex-tracking'
 import { preferences } from '../../shared/domain'
 import { checklistArgs, checklistChannel, checklistReply, type ChecklistOwner } from '../../shared/checklist'
 import { organisationChannel, organisationRequest, organisationSnapshot } from '../../shared/organisation'
+import { projectArgs, projectChannel, projectReply } from '../../shared/projects'
+import { missionArgs, missionChannel, missionSnapshot } from '../../shared/mission'
 import {
   asanaActionRequest, asanaChannel,
   codexTrackingActionRequest, codexTrackingChannel,
@@ -27,7 +32,7 @@ export function registerWorkspace(
   store: WorkspaceStore,
   overview: () => Promise<WorkbenchSnapshot>,
   checklistCommand: (owner: ChecklistOwner) => string | null,
-  services: Pick<WorkbenchBridge, 'codexHistory' | 'codexIngest' | 'codexSend' | 'codexHandoff' | 'codexTracking' | 'copyCodexText' | 'asana'>
+  services: Pick<WorkbenchBridge, 'projects' | 'codexHistory' | 'codexIngest' | 'codexLive' | 'codexTransfer' | 'codexServer' | 'codexSend' | 'codexHandoff' | 'codexTracking' | 'copyCodexText' | 'asana'>
 ) {
   function handle<Args extends unknown[], Result>(
     channel: string,
@@ -54,6 +59,8 @@ export function registerWorkspace(
 
   handle(snapshotChannel, snapshotRequest, snapshotSchema, overview)
   handle(organisationChannel, organisationRequest, organisationSnapshot, store.organise)
+  handle(projectChannel, projectArgs, projectReply, services.projects)
+  handle(missionChannel, missionArgs, missionSnapshot, store.mission)
   handle(checklistChannel, checklistArgs, checklistReply, (request) => ({
     ...store.checklist(request), command: checklistCommand(request.owner)
   }))
@@ -72,6 +79,9 @@ export function registerWorkspace(
     ({ id, direction }) => store.prompts.move(id, direction))
   handle(codexHistoryChannel, codexHistoryRequest, codexHistoryResponse, services.codexHistory)
   handle(codexIngestChannel, codexIngestRequest, codexIngestReply, services.codexIngest)
+  handle(codexLiveChannel, codexLiveRequest, codexLiveReply, services.codexLive)
+  handle(codexTransferChannel, codexTransferRequest, codexTransferReply, services.codexTransfer)
+  handle(codexServerChannel, codexServerRequest, codexServerStatus, services.codexServer)
   handle(codexSendChannel, codexSendRequest, codexSendReply, services.codexSend)
   handle(codexHandoffChannel, codexHandoffRequest, codexHandoffResponse, services.codexHandoff)
   handle(asanaChannel, asanaActionRequest, asanaReply, services.asana)

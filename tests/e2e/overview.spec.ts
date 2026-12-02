@@ -18,7 +18,7 @@ test('starts in local mode with a narrow renderer bridge and disconnected provid
       bridge: Object.keys(window.workbench).sort(),
       hasNode: 'require' in window
     }))).toEqual({ bridge: [
-      'asana', 'checklist', 'codexHandoff', 'codexHistory', 'codexIngest', 'codexSend', 'codexTracking', 'copyCodexText', 'listPrompts', 'movePrompt', 'organisation', 'overview', 'removePrompt',
+      'asana', 'checklist', 'codexHandoff', 'codexHistory', 'codexIngest', 'codexLive', 'codexSend', 'codexServer', 'codexTracking', 'codexTransfer', 'copyCodexText', 'listPrompts', 'mission', 'movePrompt', 'organisation', 'overview', 'projects', 'removePrompt',
       'removeWorkItem', 'savePreferences', 'savePrompt', 'saveWorkItem'
     ], hasNode: false })
     await page.getByRole('button', { name: 'Integrations' }).click()
@@ -137,45 +137,65 @@ test('keeps theme, order and adjusted panel widths after restarting', async () =
     let page = await application.firstWindow()
     const sidebar = page.getByRole('separator', { name: 'Resize sidebar' })
     await sidebar.press('ArrowRight')
-    await expect(page.locator('#workbench-sidebar')).toHaveCSS('width', '204px')
+    await expect(page.getByRole('complementary', { name: 'Contextual navigation' })).toHaveCSS('width', '204px')
 
-    const separator = page.getByRole('separator', { name: 'Resize detail panel' })
-    await separator.waitFor()
-    const bounds = (await separator.boundingBox())!
-    const x = bounds.x + bounds.width / 2
-    const y = bounds.y + 50
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    await page.mouse.move(x - 35, y, { steps: 4 })
-    await page.mouse.up()
-    await expect(page.locator('#work-item-inspector')).toHaveCSS('width', '400px')
+    await page.getByRole('button', { name: 'Mission Control', exact: true }).click()
+    const separator = page.getByRole('separator', { name: 'Resize Mission Control' })
+    await expect(separator).toHaveAttribute('aria-disabled', 'false')
+    await separator.evaluate((splitter) => {
+      const capture = splitter.setPointerCapture
+      // Synthetic moves exercise the resize handlers without interference from the host pointer.
+      splitter.setPointerCapture = () => {}
+      try {
+        const position = splitter.getBoundingClientRect()
+        for (const [type, delta] of [['pointerdown', 0], ['pointermove', -35], ['pointerup', -35]] as const) {
+          splitter.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, button: 0, pointerId: 1, clientX: position.x + delta
+          }))
+        }
+      } finally {
+        splitter.setPointerCapture = capture
+      }
+    })
+    await expect(page.locator('#mission-control')).toHaveCSS('width', '275px')
 
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByLabel('Theme').selectOption('dark')
     await page.getByLabel('Work item order').selectOption('title')
     await page.getByRole('button', { name: 'Save settings' }).click()
-    await expect(page.getByRole('status')).toHaveText('Settings saved.')
+    await expect(page.getByRole('status', { name: 'Preference changes' })).toHaveText('Settings saved.')
     await expect(page.locator('.app')).toHaveCSS('color-scheme', 'dark')
+    await page.getByRole('tab', { name: 'Work items', exact: true }).click()
+    await page.getByRole('button', { name: 'Hide contextual sidebar' }).click()
+    await expect(page.getByRole('region', { name: 'Work item list' })).toBeHidden()
 
     await application.close()
     application = await launch()
     page = await application.firstWindow()
     await expect(page.locator('.app')).toHaveCSS('color-scheme', 'dark')
-    await expect(page.locator('#workbench-sidebar')).toHaveCSS('width', '204px')
-    await expect(page.locator('#work-item-inspector')).toHaveCSS('width', '400px')
+    await expect(page.getByRole('button', { name: 'Show contextual sidebar' })).toBeEnabled()
+    await page.getByRole('button', { name: 'Show contextual sidebar' }).click()
+    await expect(page.getByRole('complementary', { name: 'Contextual navigation' })).toHaveCSS('width', '204px')
+    await expect(page.locator('#mission-control')).toHaveCSS('width', '275px')
     const rows = page.getByRole('region', { name: 'Work item list' }).getByRole('listitem')
     await expect(rows.first()).toContainText('Alpha work item')
     await expect(rows.last()).toContainText('Zebra work item')
 
     await page.setViewportSize({ width: 640, height: 440 })
-    await expect(page.getByRole('separator', { name: 'Resize detail panel' })).toBeHidden()
+    await expect(page.getByRole('separator', { name: 'Resize Mission Control' })).toBeHidden()
+    await page.getByRole('button', { name: 'Close Mission Control' }).click()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(640)
     await expect(page.getByRole('heading', { name: 'Alpha work item' })).toBeVisible()
+    await page.getByRole('button', { name: 'Hide contextual sidebar' }).click()
+    await expect(page.getByRole('region', { name: 'Work item list' })).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Alpha work item' })).toBeVisible()
+    await page.getByRole('button', { name: 'Show contextual sidebar' }).click()
+    await expect(page.getByRole('region', { name: 'Work item list' })).toBeVisible()
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByRole('button', { name: 'Reset panel widths' }).click()
-    await expect(page.getByRole('status')).toHaveText('Panel widths reset.')
+    await expect(page.getByRole('status', { name: 'Preference changes' })).toHaveText('Panel widths reset.')
     await expect(page.getByText('188 px')).toBeVisible()
-    await expect(page.getByText('365 px')).toBeVisible()
+    await expect(page.getByText('240 px')).toBeVisible()
   } finally {
     await application?.close()
     await rm(profile, { recursive: true, force: true })

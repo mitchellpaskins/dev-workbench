@@ -18,7 +18,8 @@ export async function readOverview(
   mode: WorkbenchSnapshot['mode'],
   workItems: WorkItems,
   integrations: Integrations,
-  preferences = defaultPreferences
+  preferences = defaultPreferences,
+  product: WorkbenchSnapshot['product'] = 'workbench'
 ): Promise<WorkbenchSnapshot> {
   const { asana, codex, todoist } = integrations
   const [asanaResult, codexResult, todoistResult] = await Promise.all([
@@ -27,7 +28,7 @@ export async function readOverview(
     overviewList(todoist, todoistTask.array())
   ])
   return {
-    mode,
+    mode, product,
     preferences,
     workItems: workItems.list(),
     asana: { state: asanaResult.state, detail: asanaResult.detail, tasks: asanaResult.items },

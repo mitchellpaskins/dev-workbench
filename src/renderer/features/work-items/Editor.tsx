@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { localCodexThreadId } from '../../../shared/codex-tracking'
 import { conversationRole, workItemDraft, type ExternalRef, type WorkItem } from '../../../shared/domain'
+import { useProduct } from '../../product'
 
 const colours = [
   ['#46735d', 'Green'], ['#416e9a', 'Blue'], ['#895b94', 'Purple'],
@@ -66,6 +67,7 @@ export function WorkItemEditor({ item, onClose, onSaved, onRemoved, onConflict }
   onRemoved: (id: string) => void
   onConflict: () => void
 }) {
+  const { asana: asanaAvailable } = useProduct()
   const dialog = useRef<HTMLDialogElement>(null)
   const titleField = useRef<HTMLInputElement>(null)
   const [asana, setAsana] = useState(() => item?.asana ? makeRow(item.asana) : null)
@@ -204,7 +206,7 @@ export function WorkItemEditor({ item, onClose, onSaved, onRemoved, onConflict }
                 />
               ))}
               <div className="button-group">
-                {!asana && <button type="button" className="action" onClick={() => setAsana(makeRow())}>Add Asana ticket</button>}
+                {asanaAvailable && !asana && <button type="button" className="action" onClick={() => setAsana(makeRow())}>Add Asana ticket</button>}
                 <button type="button" className="action" onClick={() => setConversations([...conversations, makeRow()])}>Add Codex conversation</button>
               </div>
             </section>

@@ -22,9 +22,10 @@ type RowChange =
   | { action: 'set'; id: string; done: boolean }
   | { action: 'remove'; id: string; previous: string }
 
-function ChecklistRow({ item, pending, mutate }: {
+function ChecklistRow({ item, pending, readOnly, mutate }: {
   item: ChecklistItem
   pending: boolean
+  readOnly: boolean
   mutate: (request: RowChange) => void
 }) {
   const [editing, setEditing] = useState(false)
@@ -39,28 +40,28 @@ function ChecklistRow({ item, pending, mutate }: {
     }
   }
   return <li className="checklist-row">
-    {editing ? <form onSubmit={save} className="checklist-form">
+    {editing && !readOnly ? <form onSubmit={save} className="checklist-form">
       <input aria-label="Edit checklist item" value={text} maxLength={300} autoFocus
         onChange={(event) => setText(event.target.value)} />
       <button type="submit" className="action" disabled={pending || !parsed.success}>Save</button>
       <button type="button" className="action" onClick={() => setEditing(false)}>Cancel</button>
     </form> : <>
       <label className="checklist-label">
-        <input type="checkbox" checked={item.done} disabled={pending}
+        <input type="checkbox" checked={item.done} disabled={pending || readOnly}
           onChange={(event) => mutate({ action: 'set', id: item.id, done: event.target.checked })} />
         <span>{item.text}</span>
       </label>
-      <div className="button-group">
+      {!readOnly && <div className="button-group">
         <button className="action" type="button" aria-label={'Edit ' + item.text} disabled={pending}
           onClick={() => { setPrevious(item.text); setText(item.text); setEditing(true) }}>Edit</button>
         <button className="action" type="button" aria-label={'Remove ' + item.text} disabled={pending}
           onClick={() => mutate({ action: 'remove', id: item.id, previous: item.text })}>Remove</button>
-      </div>
+      </div>}
     </>}
   </li>
 }
 
-export function Checklist({ owner }: { owner: ChecklistOwner }) {
+export function Checklist({ owner, readOnly = false }: { owner: ChecklistOwner; readOnly?: boolean }) {
   const key = ['checklist', owner.kind, owner.scope, owner.id]
   const client = useQueryClient()
   const [newText, setNewText] = useState('')
@@ -88,21 +89,21 @@ export function Checklist({ owner }: { owner: ChecklistOwner }) {
       {' '}<button type="button" className="action" onClick={() => void query.refetch()}>Retry</button>
     </p>}
     {query.data && <>
-      {items.length > 0 && <ul>{items.map((item) => <ChecklistRow key={item.id} item={item} pending={update.isPending}
+      {items.length > 0 && <ul>{items.map((item) => <ChecklistRow key={item.id} item={item} pending={update.isPending} readOnly={readOnly}
         mutate={(request) => update.mutate({ ...request, owner })} />)}</ul>}
-      <form className="checklist-form" onSubmit={(event) => {
+      {!readOnly && <form className="checklist-form" onSubmit={(event) => {
         event.preventDefault()
         if (newItem.success && !update.isPending) update.mutate({ action: 'add', owner, text: newItem.data })
       }}>
         <input aria-label="New checklist item" placeholder="Add a job" value={newText} maxLength={300}
           disabled={update.isPending} onChange={(event) => setNewText(event.target.value)} />
         <button className="action" type="submit" disabled={update.isPending || !newItem.success}>Add</button>
-      </form>
+      </form>}
       {update.isError && <p className="error-text" role="alert">Could not save this checklist change. Try again.</p>}
       {update.data?.status === 'conflict' && <p className="error-text" role="alert">This item changed elsewhere. Review the checklist and try again.</p>}
-      {query.data.command && <details className="checklist-codex">
+      {!readOnly && query.data.command && <details className="checklist-codex">
         <summary>Edit with Codex</summary>
-        <p className="muted">Copy these instructions into any chat working on this task.</p>
+        <p className="muted">Copy these instructions into a chat working on this {owner.kind === 'project' ? 'project' : 'task'}.</p>
         <CopyCodexText label="Copy checklist instructions" success="Checklist instructions copied."
           text={codexInstructions(query.data.command)} />
         <code>{query.data.command}</code>

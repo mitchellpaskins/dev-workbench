@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { ContextView } from '../../Workspace'
 import { asanaRef, type AsanaRef } from '../../../shared/asana'
 import type { WorkbenchSnapshot } from '../../../shared/ipc'
 import type { AsanaTask, ExternalRef, WorkItem } from '../../../shared/domain'
@@ -37,7 +38,9 @@ export function AsanaTasks({ snapshot, focus, onCache, onLinked, onOpenItem, onO
   const tasks = snapshot.asana.tasks
   const connection = useAsanaConnection()
   const organisation = useOrganisation()
-  const [selected, setSelected] = useState<AsanaRef | null>(focus)
+  const [selection, setSelection] = useState({ focus, ref: focus })
+  const selected = selection.focus === focus ? selection.ref : focus
+  const setSelected = (ref: AsanaRef | null) => setSelection({ focus, ref })
   const [search, setSearch] = useState('')
   const [project, setProject] = useState('')
   const [status, setStatus] = useState('')
@@ -106,7 +109,7 @@ export function AsanaTasks({ snapshot, focus, onCache, onLinked, onOpenItem, onO
       {syncError && tasks.length > 0 && <p className="workspace-error muted" role="status">
         Showing cached tasks. {currentSync ? 'Last successful sync ' + new Date(currentSync).toLocaleString() + '.' : 'Sync is unavailable.'}
       </p>}
-      <div className="prompt-library catalogue">
+      <ContextView sidebar={
         <section className="prompt-list asana-list" aria-label="Assigned tasks">
           <input type="search" aria-label="Search Asana tasks" placeholder="Search Asana tasks"
             value={search} onChange={(event) => filter(setSearch, event.target.value)} />
@@ -143,10 +146,11 @@ export function AsanaTasks({ snapshot, focus, onCache, onLinked, onOpenItem, onO
             {(group) => <TaskTree tasks={group} selected={ref} open={(target) => setSelected(asanaRef.parse(target))} />}
           </PrioritySections>
         </section>
+      }>
         {ref && activeValid && <TaskPanel key={JSON.stringify(ref)} refValue={ref} summary={active}
           live={Boolean(account?.selected.includes(ref.scope))} demo={Boolean(demo)}
           onOpenRelated={(target) => setSelected(asanaRef.parse(target))} snapshot={snapshot} onOpenConversation={onOpenConversation} onLinked={onLinked} onOpenItem={onOpenItem} onChanged={() => { setSelected(ref); onCache() }} />}
-      </div>
+      </ContextView>
     </>
   )
 }

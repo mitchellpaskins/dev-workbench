@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { z } from 'zod'
 import type { ExternalRef } from '../../../shared/domain'
-import type { CodexHandoffResult } from '../../../shared/ipc'
+import { copyCodexTextLimit, type CodexHandoffResult } from '../../../shared/ipc'
 
 export function canOpenConversation(ref: ExternalRef) {
   return ref.scope === 'local' && z.uuid().safeParse(ref.id).success
@@ -65,7 +65,7 @@ export function CopyCodexText({ text, label, success, disabled = false }: {
 
   return (
     <div className="copy-codex">
-      <button type="button" className="action" disabled={disabled || pending || !text.trim() || text.length > 16000}
+      <button type="button" className="action" disabled={disabled || pending || !text.trim() || text.length > copyCodexTextLimit}
         onClick={() => void copy()}>{label}</button>
       {current && <small className={current.copied ? 'muted' : 'error-text'} role={current.copied ? 'status' : 'alert'}>
         {current.copied ? success : 'Could not copy. Select the text to copy it manually.'}

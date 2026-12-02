@@ -44,14 +44,18 @@ export type WorkItemDraft = z.infer<typeof workItemDraft>
 
 export const panelWidths = {
   sidebarWidth: { min: 150, max: 290, initial: 188 },
-  detailWidth: { min: 280, max: 560, initial: 365 }
+  detailWidth: { min: 280, max: 560, initial: 365 },
+  missionWidth: { min: 192, max: 360, initial: 240 }
 } as const
 export const preferences = z.strictObject({
   theme: z.enum(['system', 'light', 'dark']),
   sort: z.enum(['recent', 'title']),
   codexReadLocal: z.boolean(),
   sidebarWidth: z.int().min(panelWidths.sidebarWidth.min).max(panelWidths.sidebarWidth.max),
-  detailWidth: z.int().min(panelWidths.detailWidth.min).max(panelWidths.detailWidth.max)
+  detailWidth: z.int().min(panelWidths.detailWidth.min).max(panelWidths.detailWidth.max),
+  missionWidth: z.int().min(panelWidths.missionWidth.min).max(panelWidths.missionWidth.max),
+  sidebarCollapsed: z.boolean(),
+  missionOpen: z.boolean()
 })
 export type Preferences = z.infer<typeof preferences>
 export const defaultPreferences: Preferences = {
@@ -59,7 +63,10 @@ export const defaultPreferences: Preferences = {
   sort: 'recent',
   codexReadLocal: false,
   sidebarWidth: panelWidths.sidebarWidth.initial,
-  detailWidth: panelWidths.detailWidth.initial
+  detailWidth: panelWidths.detailWidth.initial,
+  missionWidth: panelWidths.missionWidth.initial,
+  sidebarCollapsed: false,
+  missionOpen: false
 }
 
 export const promptTemplate = z.strictObject({

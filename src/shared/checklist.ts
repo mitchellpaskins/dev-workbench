@@ -2,7 +2,8 @@ import { z } from 'zod'
 
 export const checklistOwner = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('asana'), scope: z.string().min(1).max(512), id: z.string().min(1).max(512) }),
-  z.strictObject({ kind: z.literal('work-item'), scope: z.literal('local'), id: z.uuid() })
+  z.strictObject({ kind: z.literal('work-item'), scope: z.literal('local'), id: z.uuid() }),
+  z.strictObject({ kind: z.literal('project'), scope: z.literal('local'), id: z.uuid() })
 ])
 export const checklistText = z.string().trim().min(1).max(300)
 const itemId = z.uuid()
