@@ -1,10 +1,8 @@
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { safeStorage } from 'electron'
 import { z } from 'zod'
 import { asanaGid } from '../../../shared/asana'
 import { AsanaError } from './http'
+import { credentialVault } from '../credential-vault'
 
 const credential = z.strictObject({ accountId: asanaGid, token: z.string().min(1) })
 type Credential = z.infer<typeof credential>
@@ -16,43 +14,9 @@ export interface TokenVault {
 }
 
 export function asanaTokenVault(path: string): TokenVault {
-  function available() {
-    return safeStorage.isEncryptionAvailable() && (
-      process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())
-    )
-  }
-
-  function requireEncryption() {
-    if (!available()) throw new AsanaError('OS-backed storage is unavailable. Unlock your keychain and try again.')
-  }
-
-  return {
-    available,
-    async read() {
-      try {
-        const bytes = await readFile(path)
-        requireEncryption()
-        const { result } = await safeStorage.decryptStringAsync(bytes)
-        return credential.parse(JSON.parse(result))
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-        if (error instanceof AsanaError) throw error
-        throw new AsanaError('Workbench could not read the stored Asana token. Reconnect to Asana.')
-      }
-    },
-    async save(value) {
-      requireEncryption()
-      const file = path + '.' + randomUUID() + '.tmp'
-      try {
-        const bytes = await safeStorage.encryptStringAsync(JSON.stringify(credential.parse(value)))
-        await writeFile(file, bytes, { mode: 0o600, flag: 'wx' })
-        await rename(file, path)
-      } finally {
-        await rm(file, { force: true })
-      }
-    },
-    remove: () => rm(path, { force: true })
-  }
+  return credentialVault(path, credential,
+    () => new AsanaError('OS-backed storage is unavailable. Unlock your keychain and try again.'),
+    () => new AsanaError('Workbench could not read the stored Asana token. Reconnect to Asana.'))
 }
 
 export function promptForAsanaToken(): Promise<string | null> {

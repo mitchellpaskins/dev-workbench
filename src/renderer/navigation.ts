@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { GeneralChatSummary } from '../shared/ai-chat'
 import { localCodexThreadId } from '../shared/codex-tracking'
 
 export type View = 'work-items' | 'asana' | 'projects' | 'conversations' | 'attention' | 'archive' | 'prompts' | 'integrations' | 'settings'
@@ -13,7 +14,8 @@ type ChatContext = { workId?: string; targets?: ChatTarget[]; linkConflict?: boo
 type SectionTab = { kind: 'section'; key: View; title: string }
 export type ChatTab = ChatContext & ChatTarget & { kind: 'chat'; key: `codex:${string}`; origin: string }
 type ProjectTab = { kind: 'project'; key: `project:${string}`; id: string; title: string }
-export type WorkspaceTab = SectionTab | ChatTab | ProjectTab
+type GeneralChatTab = { kind: 'general-chat'; key: `general:${string}`; id: string; title: string }
+export type WorkspaceTab = SectionTab | ChatTab | ProjectTab | GeneralChatTab
 
 const section = (key: View): SectionTab => ({ kind: 'section', key, title: viewTitles[key] })
 const home = section('work-items')
@@ -24,6 +26,7 @@ interface Navigation {
   position: number
   show: (view: View) => void
   openChat: (chat: ChatTarget, context?: ChatContext) => void
+  openGeneralChat: (chat: GeneralChatSummary) => void
   openProject: (project: { id: string; name: string }) => void
   activate: (key: string) => void
   close: (key: string) => void
@@ -43,6 +46,7 @@ function visit(state: Navigation, tab: WorkspaceTab) {
 export const useNavigation = create<Navigation>((set) => ({
   tabs: [home], history: [home.key], position: 0,
   show: (view) => set((state) => visit(state, section(view))),
+  openGeneralChat: ({ id, title }) => set((state) => visit(state, { kind: 'general-chat', id, title, key: `general:${id}` })),
   openProject: ({ id, name }) => set((state) => visit(state, { kind: 'project', id, title: name, key: `project:${id}` })),
   openChat: (chat, context) => set((state) => {
     const id = localCodexThreadId(chat.id)

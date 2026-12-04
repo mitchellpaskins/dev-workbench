@@ -68,6 +68,10 @@ test('switches between two linked live chats and responds to the right approval'
         if (!('id' in request)) return { status: 'unavailable' }
         const chat = subscribed.get(request.id)
         if (!chat) return { status: 'not-found' }
+        if (request.action === 'models') return { status: 'models', models: [{
+          model: 'codex-fixture', displayName: 'Codex Fixture', defaultEffort: 'medium',
+          isDefault: true, supportsImages: false, efforts: [{ value: 'high', description: 'More reasoning' }]
+        }] }
         if (request.action === 'read' || request.action === 'open') {
           unread.delete(request.id)
           return { status: 'chat', chat }
@@ -118,6 +122,8 @@ test('switches between two linked live chats and responds to the right approval'
     const inspector = page.getByRole('complementary', { name: 'Work item details' })
     await inspector.getByRole('button', { name: 'New Codex chat' }).click()
     const chat = page.getByRole('region', { name: 'Live Codex chat' })
+    await chat.getByRole('combobox', { name: 'Model', exact: true }).selectOption('codex-fixture')
+    await chat.getByRole('combobox', { name: 'Reasoning effort', exact: true }).selectOption('high')
     await chat.getByLabel('Message Codex').fill('Start the implementation.')
     await chat.getByRole('button', { name: 'Send message' }).click()
     await expect(chat.getByText('Streamed reply from ' + secondId)).toBeVisible()
@@ -171,7 +177,7 @@ test('switches between two linked live chats and responds to the right approval'
       .filter(({ action }) => ['create', 'send', 'approve', 'queue', 'edit-queue-start', 'edit-queued', 'cancel-queued'].includes(action)))
     expect(mutations).toEqual([
       { action: 'create', work: { id: item.id, updatedAt: item.updatedAt } },
-      { action: 'send', id: secondId, text: 'Start the implementation.' },
+      { action: 'send', id: secondId, text: 'Start the implementation.', model: 'codex-fixture', effort: 'high' },
       { action: 'send', id: threadId, text: 'Review the ticket.' },
       { action: 'queue', id: threadId, turnId: 'active-turn', text: 'Afterward, write a summary.' },
       { action: 'edit-queue-start', id: threadId, queueId: '0196893b-d991-741e-96bf-a95291bb9d80' },

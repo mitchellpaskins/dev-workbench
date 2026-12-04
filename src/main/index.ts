@@ -4,6 +4,10 @@ import { realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, clipboard, dialog, Notification, shell } from 'electron'
+import { generalChatSessions, unavailableAiChat } from './integrations/ai/session'
+import { ollama } from './integrations/ai/ollama'
+import { unavailableWorkspaceBackup, workspaceBackupActions } from './application/backup/actions'
+import { workspaceLocation } from './application/backup/location'
 import { ingestWorkItem } from './application/ingest'
 import { desktopTransfer } from './application/desktop-transfer'
 import { projectActions } from './application/project-actions'
@@ -12,6 +16,11 @@ import { openAsanaStore } from './database/asana'
 import { openWorkItems } from './database/work-items'
 import { asanaTokenVault, promptForAsanaToken } from './integrations/asana/credentials'
 import { asanaService, unavailableAsana } from './integrations/asana/service'
+import { githubService, githubSettingsFile, unavailableGitHub } from './integrations/github/service'
+import { credentialVault } from './integrations/credential-vault'
+import { OutlookError } from './integrations/outlook/auth'
+import { outlookInboxCredential, outlookInboxService, unavailableOutlookInbox } from './integrations/outlook/inbox'
+import { outlookCredential, outlookService, unavailableOutlook } from './integrations/outlook/service'
 import { codexDirectSend } from './integrations/codex/send'
 import { codexLive } from './integrations/codex/live'
 import { managedCodex } from './integrations/codex/managed'
@@ -90,8 +99,52 @@ app.whenReady().then(async () => {
   if (!app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'assets', product.id + '.png'))
   app.on('second-instance', () => { if (window) showWorkbench() })
   const mode = __WORKBENCH_DEMO__ && !app.isPackaged ? 'demo' : 'local'
-  const databasePath = join(app.getPath('userData'), 'workbench.sqlite')
+  const generalChats = mode === 'local' && product.id === 'workbench' ? generalChatSessions({ ollama: ollama() }) : undefined
+  if (generalChats) app.once('will-quit', generalChats.close)
+  const profilePath = app.getPath('userData')
+  const location = mode === 'local' && product.workspaceBackup ? await workspaceLocation(profilePath) : undefined
+  const workspaceRoot = location?.root ?? profilePath
+  const databasePath = join(workspaceRoot, 'workbench.sqlite')
   const db = openWorkItems(mode === 'demo' ? ':memory:' : databasePath)
+  const backupFilter = [{ name: 'Workbench backup', extensions: ['workbench-backup'] }]
+  const workspaceBackup = location ? workspaceBackupActions({
+    location, snapshot: db.backupTo,
+    async saveFile() {
+      if (!window) return null
+      const result = await dialog.showSaveDialog(window, {
+        title: 'Export Workbench backup',
+        defaultPath: 'workbench-' + new Date().toISOString().slice(0, 10) + '.workbench-backup',
+        filters: backupFilter
+      })
+      return result.canceled ? null : result.filePath ?? null
+    },
+    async pickFile() {
+      if (!window) return null
+      const result = await dialog.showOpenDialog(window, {
+        title: 'Choose a Workbench backup', filters: backupFilter, properties: ['openFile']
+      })
+      return result.canceled ? null : result.filePaths[0] ?? null
+    },
+    async confirm(details) {
+      if (!window) return false
+      const summary = details.kind === 'restore' ? details.summary : null
+      const counts = summary ? [
+        summary.items + ' work items', summary.projects + ' projects', summary.attachments + ' attachments'
+      ].join(', ') + '. ' : ''
+      const answer = await dialog.showMessageBox(window, {
+        type: 'question', buttons: ['Cancel', 'Switch and restart'], defaultId: 0, cancelId: 0, noLink: true,
+        message: summary ? 'Restore this Workbench backup?' : 'Switch to the previous workspace?',
+        detail: (summary ? 'Backup from ' + new Date(summary.createdAt).toLocaleString() + '. ' : '') + counts + 'Workbench will restart and keep the current workspace so you can switch back.'
+      })
+      return answer.response === 1
+    },
+    restart() {
+      setTimeout(() => {
+        app.relaunch()
+        app.quit()
+      }, 200)
+    }
+  }) : unavailableWorkspaceBackup
 
   let integrations = disconnectedIntegrations
   if (mode === 'demo') {
@@ -99,6 +152,25 @@ app.whenReady().then(async () => {
     for (const item of demoWorkItems) db.save(item)
     integrations = demoIntegrations
   }
+  const github = mode === 'local' && product.github ? githubService({
+    store: githubSettingsFile(join(workspaceRoot, 'github-activity.json')),
+    openExternal: (url) => shell.openExternal(url)
+  }) : async () => unavailableGitHub()
+  const outlook = mode === 'local' && product.outlook ? outlookService({
+    vault: credentialVault(join(app.getPath('userData'), 'outlook-token.bin'), outlookCredential,
+      () => new OutlookError('OS-backed credential storage is unavailable. Unlock it, then retry.'),
+      () => new OutlookError('Workbench could not read the saved Outlook connection. Reconnect Outlook.', true)),
+    openExternal: (url) => shell.openExternal(url)
+  }) : { command: async () => unavailableOutlook(), close: () => {} }
+  const inbox = mode === 'local' && product.outlook ? outlookInboxService({
+    vault: credentialVault(join(app.getPath('userData'), 'outlook-inbox-token.bin'), outlookInboxCredential,
+      () => new OutlookError('OS-backed credential storage is unavailable. Unlock it, then retry.'),
+      () => new OutlookError('Workbench could not read the saved inbox connection. Reconnect the inbox.', true)),
+    openExternal: (url) => shell.openExternal(url)
+  }) : { command: async () => unavailableOutlookInbox(), close: () => {} }
+  app.once('will-quit', outlook.close)
+  app.once('will-quit', inbox.close)
+
   let liveAsana: ReturnType<typeof asanaService> | undefined
   if (mode === 'local' && product.asana) {
     const profile = app.getPath('userData')
@@ -242,7 +314,7 @@ app.whenReady().then(async () => {
     return windows ? '& ' + command : command
   }, {
     projects: projectActions(db.projects, {
-      root: mode === 'local' ? join(app.getPath('userData'), 'project-files') : undefined,
+      root: mode === 'local' ? join(workspaceRoot, 'project-files') : undefined,
       async pick(kind) {
         if (!window) return null
         const result = await dialog.showOpenDialog(window, {
@@ -444,6 +516,11 @@ app.whenReady().then(async () => {
       clipboard.writeText(text)
       return true
     },
+    workspaceBackup,
+    aiChat: generalChats?.command ?? unavailableAiChat,
+    github,
+    outlook: outlook.command,
+    outlookInbox: inbox.command,
     asana: asana.command
   })
   app.on('activate', () => {

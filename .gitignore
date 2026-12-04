@@ -9,3 +9,9 @@ coverage/
 .env.*
 *.sqlite*
 asana-token.bin
+outlook-token.bin*
+outlook-inbox-token.bin*
+github-activity.json*
+*.workbench-backup
+workspace-generation.json*
+workspace-generations/

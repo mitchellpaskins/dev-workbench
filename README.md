@@ -13,7 +13,7 @@ npm run demo
 
 Demo mode starts with two synthetic work items. Edits and settings are available for the duration of the demo session. Use `npm run dev` for the persistent local profile or `npm start` to build and launch the production renderer locally.
 
-The launch commands install the pinned Electron binary when needed. To download it ahead of time, run `npm run install:electron` after `npm ci`. Workbench stores local work items and settings in `workbench.sqlite` under Electron’s `userData` directory.
+The launch commands install the pinned Electron binary when needed. To download it ahead of time, run `npm run install:electron` after `npm ci`. Workbench stores local work items and settings in a SQLite database within its Electron profile.
 
 ### Run or package both products
 
@@ -22,6 +22,10 @@ Run `npm start` for Workbench and `npm run start:study` for The Study in a secon
 Run `npm run package:apps` on macOS to create separate app ZIPs under `release/workbench` and `release/study`. Build on Windows to create separate installers. Add `-- --dir` to produce unpacked app bundles for testing. Local Mac builds use ad-hoc signing when Developer ID credentials are unavailable. Rebuilding an ad-hoc app can trigger a fresh Keychain prompt. For regular development use the same `npm start` launcher, and for distribution use a consistent Developer ID identity and verify notarization.
 
 Before updating an existing installation, quit Workbench and keep a local copy of its complete profile directory. On macOS it is normally `~/Library/Application Support/Workbench`. On rollback, quit the app and restore the snapshot to the same path, keeping the newer copy separately. An encrypted Asana token may require signing in again if macOS treats the new build as a different Keychain identity. Keep Git worktree paths in place and check that independent linked folders are available.
+
+## Back up or move Workbench
+
+Use **Settings → Workspace backup** to export a transferable workspace file or restore one. Workbench keeps your previous workspace available to switch back to. [Backup and restore guide](docs/workspace-backup.md)
 
 ## Use the local workspace
 
@@ -60,6 +64,10 @@ Archive a project to keep it in the **Archived** group for later. Restore it the
 - Workbench can open a new unsent draft in Codex Desktop. After sending it there, link the conversation from the catalogue or by ID. For an existing conversation, choose **Copy draft**, open that conversation, and paste the text in Desktop. Direct submission is available for chats already open on a configured local App Server.
 
 Choose **Watch results** on a local conversation to collect unread saved outcomes while Workbench is running. The macOS Dock badge shows the unread count. Desktop banners also depend on macOS notification permission and the app’s signing. [Electron notifications](https://www.electronjs.org/docs/latest/tutorial/notifications#macos) The catalogue can filter for watched chats and unread results. Workbench also tracks newly recorded activity for linked local chats and highlights their work items. Yellow means a recently saved turn has no recorded ending, blue means an unread response, and orange means an unread failed or interrupted turn. The sidebar shows one dot per status across active work items. Use **Mark as read** to clear a result in Workbench. A finished, failed, or interrupted result describes a recorded turn. For current execution and approvals, open the live chat on its configured server or use Codex Desktop for Desktop-owned chats.
+
+## General chats
+
+Run Ollama with a local text model, then choose **Chats → New Ollama chat**. [Ollama chat setup and context controls](docs/general-chats.md)
 
 ## Live Codex chat
 
@@ -106,6 +114,14 @@ For a chat in Workbench’s private profile, enter an optional next action and c
 Once you send the draft in Desktop, copy the new chat link and paste it under **Link a Desktop chat to this work item**. Both chats then appear on the original work item.
 
 Use **Choose a prompt** on a linked chat, select a saved template, then click **Send to Codex**. The standalone **Prompt library → Use template** also supports choosing a destination. Workbench confirms when it receives a turn ID. Open the chat to follow the turn. If delivery is unconfirmed, check the transcript before sending again.
+
+## GitHub activity
+
+Connect the account signed in to GitHub CLI to see pull requests and review requests in Mission Control. [GitHub setup](docs/github-integration.md)
+
+## Outlook calendar and inbox
+
+Workbench displays today's Microsoft 365 calendar and recent or unread inbox messages in Mission Control. You can enable responses to upcoming invitations. The inbox supports message previews and marking messages read or unread. See [Outlook setup](docs/outlook-integration.md) for Microsoft Entra registration, sign-in and account verification.
 
 ## Connect Asana
 

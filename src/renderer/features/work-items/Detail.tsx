@@ -17,13 +17,15 @@ import { AttachAsana } from './AttachAsana'
 import { Ingest } from './Ingest'
 import { sameRef } from './work-items'
 import { useProduct } from '../../product'
+import { githubPullRequest, linkedGitHubRow, type GitHubRef, type GitHubRow } from '../../../shared/github'
+import { GitHubBadges } from '../mission/GitHubActivity'
 import type { Project } from '../../../shared/projects'
 
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const activityDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 const formatDue = (iso: string) => date.format(new Date(iso))
 
-export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches, linkedActivity, liveActivity, onUpdated, project, openProject }: {
+export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches, linkedActivity, liveActivity, onUpdated, project, openProject, githubRows, openPullRequest }: {
   item: WorkItem; snapshot: WorkbenchSnapshot; edit: () => void; manageAsana: (ref: AsanaRef) => void
   browseCodex: (ref: ExternalRef) => void; watches: CodexWatch[]
   onUpdated: (item: WorkItem) => void
@@ -31,9 +33,11 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
   liveActivity: Map<string, LiveRuntime>
   project?: Project
   openProject: (project: Project) => void
+  githubRows?: GitHubRow[]
+  openPullRequest: (ref: GitHubRef) => void
 }) {
   const organisation = useOrganisation()
-  const { asana } = useProduct()
+  const { asana, github } = useProduct()
   const markSeen = useCodexWatchAction()
   const reference = asanaRef.safeParse(item.asana)
   const connection = useAsanaConnection(asana && snapshot.mode === 'local' && reference.success)
@@ -117,7 +121,14 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
       </details>
       {item.pullRequests.length > 0 && <details open>
         <summary>Pull requests</summary>
-        <ul>{item.pullRequests.map((url, index) => <li key={index}>{url}</li>)}</ul>
+        <ul>{item.pullRequests.map((url, index) => {
+          const ref = github ? githubPullRequest(url) : null
+          const row = ref && linkedGitHubRow(url, githubRows)
+          return <li key={index}>
+            {ref ? <button type="button" className="action" onClick={() => openPullRequest(ref)}>{row?.title ?? url}</button> : url}
+            {row && <GitHubBadges row={row} />}
+          </li>
+        })}</ul>
       </details>}
       <details open>
         <summary>Notes</summary>

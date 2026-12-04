@@ -29,6 +29,8 @@ import { projectsKey, useProjects } from './features/projects/queries'
 import { defaultWidgets } from '../shared/mission'
 import { asanaDeadlines, attentionEntries, type AttentionTarget } from './features/mission/attention'
 import { useDeadlineWindow, useMission } from './features/mission/queries'
+import { GeneralChatList, GeneralChatWorkspace, useGeneralChats } from './features/ai/GeneralChat'
+import { useGitHub } from './features/mission/GitHubActivity'
 import { FeedNotice, MissionControl, NeedsAttention } from './features/mission/MissionControl'
 import { CommandPalette, type PaletteEntry } from './features/mission/CommandPalette'
 
@@ -97,7 +99,7 @@ export function App() {
   const { tabs, show, openProject } = navigation
   const active = activeKey(navigation)
   const current = tabs.find(({ key }) => key === active)
-  const view = current?.kind === 'chat' ? 'conversations' : current?.kind === 'project' ? 'projects' : current?.key ?? 'work-items'
+  const view = current?.kind === 'chat' || current?.kind === 'general-chat' ? 'conversations' : current?.kind === 'project' ? 'projects' : current?.key ?? 'work-items'
   const queryClient = useQueryClient()
   const projects = useProjects().data ?? []
   const projectTitles = new Map(projects.map(({ id, name }) => [id, name]))
@@ -119,6 +121,10 @@ export function App() {
   })
   const productId = snapshot?.product ?? 'workbench'
   const product = products[productId]
+  const generalChatEnabled = snapshot?.mode === 'local' && productId === 'workbench'
+  const generalChats = useGeneralChats(generalChatEnabled).data ?? []
+  const generalChatTitles = new Map(generalChats.map(({ id, title }) => [id, title]))
+  const github = useGitHub(Boolean(product.github && snapshot?.mode === 'local'))
   useEffect(() => { document.title = product.name }, [product.name])
   const refreshOverview = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: overviewKey })
@@ -212,7 +218,7 @@ export function App() {
   const deadlines = product.asana && snapshot ? asanaDeadlines(snapshot.asana.tasks.filter(({ ref }) =>
     !organisation.archived(sourceRef('asana', ref))), today, through) : []
   const attention = attentionEntries({ live: runtime, saved: [...activeWatches, ...linkedActivity.values()], deadlines,
-    archived: archivedChat, titleFor: titleForChat })
+    archived: archivedChat, titleFor: titleForChat, github: product.github ? github.feed.data : undefined })
   const acknowledged = new Set(mission.query.data?.acknowledged)
   const outstanding = attention.filter(({ key }) => !acknowledged.has(key))
   const missionError = mission.actions.error?.message ?? mission.query.error?.message ?? null
@@ -282,7 +288,9 @@ export function App() {
   }
 
   function openTarget(target: AttentionTarget) {
-    if (target.kind === 'asana') {
+    if (target.kind === 'github') {
+      github.actions.mutate({ action: 'open', ref: target.ref })
+    } else if (target.kind === 'asana') {
       const ref = asanaRef.safeParse(target.ref)
       if (ref.success && product.asana) { setAsanaFocus(ref.data); show('asana') }
     } else if (target.live && liveEnabled) {
@@ -349,6 +357,7 @@ export function App() {
         show('asana')
       }}
       browseCodex={openConversation} watches={watches} linkedActivity={linkedActivity} liveActivity={liveActivity}
+      githubRows={github.feed.data?.rows} openPullRequest={(ref) => github.actions.mutate({ action: 'open', ref })}
       onUpdated={(item) => updateItems(item.id, item)} /> : <div className="empty">
       <h2>{activeItems.length ? 'No matching work items' : snapshot.workItems.length ? 'No active work items' : 'No work items yet'}</h2>
       <p>{activeItems.length ? 'Try a different search or filter.' : snapshot.workItems.length
@@ -356,7 +365,9 @@ export function App() {
     </div>}
   </ContextView>
 
-  const projectView = snapshot && { snapshot, chats: [...projectChatChoices.values()], onOpenItem: openWorkItem }
+  const projectView = snapshot && {
+    snapshot, chats: [...projectChatChoices.values()], onOpenItem: openWorkItem, githubRows: product.github ? github.feed.data?.rows : undefined
+  }
   const sectionContent = snapshot ? {
     'work-items': workView,
     asana: product.asana && <AsanaTasks snapshot={snapshot} focus={asanaFocus}
@@ -365,13 +376,17 @@ export function App() {
     conversations: <CodexCatalogue snapshot={snapshot} refresh={refetch} settings={() => show('settings')}
       onLinked={(item) => updateItems(item.id, item)} watches={activeWatches} linkedActivity={linkedActivity} focus={codexFocus}
       liveChats={snapshot.codex.capabilities.events === 'available' ? chatList.filter(({ id }) => !savedIds.has(id)) : []}
-      liveStatus={liveActivity} onOpenItem={openWorkItem} />,
+      liveStatus={liveActivity} onOpenItem={openWorkItem}
+      generalChats={generalChatEnabled && <GeneralChatList chats={generalChats} />} />,
     projects: projectView && <Projects {...projectView} />,
     attention: <NeedsAttention entries={attention} acknowledged={acknowledged} staleAsana={snapshot.asana.state === 'degraded'}
       pending={mission.query.isPending || mission.actions.isPending} error={missionError} openTarget={openTarget}
       partial={codexFeed.loading || codexFeed.error || (product.asana && (overviewFeed.loading || overviewFeed.error))}
       sourceNotice={<><FeedNotice feed={codexFeed} cached={attention.some(({ source }) => source === 'live' || source === 'saved')} label="Codex activity" />
-        {product.asana && <FeedNotice feed={overviewFeed} cached={deadlines.length > 0} label="Asana deadlines" />}</>}
+        {product.asana && <FeedNotice feed={overviewFeed} cached={deadlines.length > 0} label="Asana deadlines" />}
+        {product.github && github.feed.data?.settings.enabled && github.feed.data.error &&
+          <FeedNotice feed={{ loading: false, error: true, refresh: () => github.actions.mutate({ action: 'refresh' }) }}
+            cached={attention.some(({ source }) => source === 'github')} label="GitHub activity" />}</>}
       acknowledge={(key, value) => mission.actions.mutate({ action: 'acknowledge', key, acknowledged: value })} />,
     archive: <Archive snapshot={snapshot} />,
     prompts: <PromptLibrary snapshot={snapshot} />,
@@ -418,7 +433,7 @@ export function App() {
           </nav>
         </aside>
         <main className="main">
-          <WorkspaceTabs chatTitles={liveChats} projectTitles={projectTitles} />
+          <WorkspaceTabs chatTitles={liveChats} projectTitles={projectTitles} generalChatTitles={generalChatTitles} />
           <header className="page-heading">
             <div className="button-group">
               {hasSidebar && <button type="button" className="icon-action" aria-expanded={!preferences.sidebarCollapsed}
@@ -470,7 +485,13 @@ export function App() {
                   <LiveChatList chats={chatList} status={liveActivity} active={tab.id} /></div>
               }>
                 <LiveChatWorkspace tab={{ ...tab, title: liveChats.get(tab.id)?.title ?? tab.title }} active={shown} targets={targets} />
-              </ContextView> : tab.kind === 'project' ? projectView && <Projects {...projectView} id={tab.id} />
+              </ContextView> : tab.kind === 'general-chat' ? <ContextView sidebar={
+                <div className="prompt-list">
+                  <button type="button" className="action" onClick={() => show('conversations')}>Browse chats</button>
+                  <GeneralChatList chats={generalChats} active={tab.id} />
+                </div>
+              }><GeneralChatWorkspace id={tab.id} active={shown} /></ContextView>
+                : tab.kind === 'project' ? projectView && <Projects {...projectView} id={tab.id} />
                 : (organisation.query.data || !['work-items', 'asana', 'conversations', 'archive'].includes(tab.key))
                 && sectionContent[tab.key]}
             </div>
@@ -482,7 +503,8 @@ export function App() {
             preview={(width) => previewWidth('missionWidth', width)} commit={(width) => commitWidth('missionWidth', width)} />}
           <MissionControl widgets={mission.query.data?.widgets ?? defaultWidgets} entries={outstanding} running={running}
             deadlines={deadlines} connections={visibleProviders.map(({ key, name }) => ({ name, status: snapshot?.[key] }))}
-            sources={{ attention: codexFeed, live: liveFeed, overview: overviewFeed }} hasAsana={product.asana}
+            sources={{ attention: codexFeed, live: liveFeed, overview: overviewFeed }} hasAsana={product.asana} hasOutlook={product.outlook}
+            github={product.github && snapshot?.mode === 'local' ? github : null}
             pending={mission.query.isPending || mission.actions.isPending} error={missionError}
             change={(widgets) => mission.actions.mutate({ action: 'configure', widgets })}
             openAttention={() => { if (!dockMission) applyLayout({ missionOpen: false }); show('attention') }}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   conversationRole, type CodexConversation, type CodexHistory, type WorkItem
 } from '../../../shared/domain'
@@ -34,7 +34,7 @@ function groupByRepository(conversations: CodexConversation[]) {
   return groups
 }
 
-export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches, linkedActivity, focus, onOpenItem, liveChats, liveStatus }: {
+export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches, linkedActivity, focus, onOpenItem, liveChats, liveStatus, generalChats }: {
   snapshot: WorkbenchSnapshot
   refresh: () => Promise<unknown>
   settings: () => void
@@ -45,6 +45,7 @@ export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches,
   onOpenItem: (id: string) => void
   liveChats: ChatTarget[]
   liveStatus: Map<string, LiveRuntime>
+  generalChats?: ReactNode
 }) {
   const organisation = useOrganisation()
   const [search, setSearch] = useState('')
@@ -99,6 +100,7 @@ export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches,
           <LiveChatLookup />
         </div>}
         {activeChats.length > 0 && <LiveChatList chats={activeChats} status={liveStatus} />}
+        {generalChats}
         {available && <label className="codex-filter">Show
           <select value={filter} onChange={(event) => { setFilter(event.target.value); setSelection({ focus, id: '' }) }}>
             <option value="all">All recent</option>

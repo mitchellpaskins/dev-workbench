@@ -18,8 +18,8 @@ test('starts in local mode with a narrow renderer bridge and disconnected provid
       bridge: Object.keys(window.workbench).sort(),
       hasNode: 'require' in window
     }))).toEqual({ bridge: [
-      'asana', 'checklist', 'codexHandoff', 'codexHistory', 'codexIngest', 'codexLive', 'codexSend', 'codexServer', 'codexTracking', 'codexTransfer', 'copyCodexText', 'listPrompts', 'mission', 'movePrompt', 'organisation', 'overview', 'projects', 'removePrompt',
-      'removeWorkItem', 'savePreferences', 'savePrompt', 'saveWorkItem'
+      'aiChat', 'asana', 'checklist', 'codexHandoff', 'codexHistory', 'codexIngest', 'codexLive', 'codexSend', 'codexServer', 'codexTracking', 'codexTransfer', 'copyCodexText', 'github', 'listPrompts', 'mission', 'movePrompt', 'organisation', 'outlook', 'outlookInbox', 'overview', 'projects', 'removePrompt',
+      'removeWorkItem', 'savePreferences', 'savePrompt', 'saveWorkItem', 'workspaceBackup'
     ], hasNode: false })
     await page.getByRole('button', { name: 'Integrations' }).click()
     await expect(page.getByRole('heading', { name: 'Codex' })).toBeVisible()

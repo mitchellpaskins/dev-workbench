@@ -1,10 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { linkedGitHubRow, type GitHubRow } from '../../../shared/github'
 import { localCodexThreadId } from '../../../shared/codex-tracking'
 import type { WorkbenchSnapshot } from '../../../shared/ipc'
 import type { Project, ProjectDraft, ProjectModule, ProjectNote, ProjectReply, ProjectRequest, ProjectResource } from '../../../shared/projects'
 import { ContextView } from '../../Workspace'
 import { useNavigation, type ChatTarget } from '../../navigation'
+import { GitHubBadges } from '../mission/GitHubActivity'
 import { Checklist } from '../checklist/Checklist'
 import { LiveChatButton } from '../codex/LiveChat'
 import { OpenConversation } from '../codex/desktop'
@@ -19,8 +21,9 @@ type Action = (request: ProjectRequest, completed?: (reply: ProjectReply) => voi
 const version = ({ id, updatedAt }: { id: string; updatedAt: string }) => ({ id, updatedAt })
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
 
-export function Projects({ id, snapshot, chats, onOpenItem }: {
+export function Projects({ id, snapshot, chats, onOpenItem, githubRows }: {
   id?: string; snapshot: WorkbenchSnapshot; chats: ChatTarget[]; onOpenItem: (id: string) => void
+  githubRows?: GitHubRow[]
 }) {
   const query = useProjects()
   const details = useProjectDetails(id)
@@ -114,7 +117,7 @@ export function Projects({ id, snapshot, chats, onOpenItem }: {
             {current.layout.filter(({ visible }) => visible).map(({ id: module }) => <ProjectModuleView key={module}
               module={module} project={current} projects={projects} snapshot={snapshot} chats={chats}
               notes={details.data?.notes ?? []} resources={details.data?.resources ?? []}
-              pending={actions.isPending} run={run} editor={editor} onOpenItem={onOpenItem} />)}
+              pending={actions.isPending} run={run} editor={editor} onOpenItem={onOpenItem} githubRows={githubRows} />)}
           </article>}
     {edit?.kind === 'project' && <ProjectEditor project={current} pending={actions.isPending} requestError={error}
       close={() => setEdit(undefined)} save={(draft) => save(draft, current)} />}
@@ -155,9 +158,9 @@ function Module({ id, actions, children }: { id: ProjectModule; actions?: ReactN
   </section>
 }
 
-function ProjectModuleView({ module, project, projects, snapshot, chats, notes, resources, pending, run, editor, onOpenItem }: {
+function ProjectModuleView({ module, project, projects, snapshot, chats, notes, resources, pending, run, editor, onOpenItem, githubRows }: {
   module: ProjectModule; project: Project; projects: Project[]; snapshot: WorkbenchSnapshot; chats: ChatTarget[]
-  notes: ProjectNote[]; resources: ProjectResource[]; pending: boolean
+  notes: ProjectNote[]; resources: ProjectResource[]; pending: boolean; githubRows?: GitHubRow[]
   run: Action; editor: (edit: Edit) => void; onOpenItem: (id: string) => void
 }) {
   const organisation = useOrganisation()
@@ -253,14 +256,18 @@ function ProjectModuleView({ module, project, projects, snapshot, chats, notes, 
           <button type="button" className="action" disabled={pending} onClick={() => pick('folder')}>Link folder</button>
         </>)}
   </div>}>
-    {selected.length > 0 && <ul className="project-list-rows">{selected.map((resource) => <li key={resource.id} className="project-row">
-      <span className="wrap-text" title={'path' in resource ? resource.path : 'url' in resource ? resource.url : undefined}>
-        {resource.label}{resource.kind === 'attachment' && <small> · Copy</small>}
-      </span>
-      <button type="button" className="action" disabled={pending}
-        onClick={() => run({ action: 'open-resource', projectId, resourceId: resource.id })}>{resource.kind === 'web' ? 'Open link' : 'Reveal'}</button>
-      {!readOnly && <button type="button" className="action" aria-label={'Remove ' + resource.label}
-        onClick={() => editor({ kind: 'remove-resource', value: resource })}>Remove</button>}
-    </li>)}</ul>}
+    {selected.length > 0 && <ul className="project-list-rows">{selected.map((resource) => {
+      const row = resource.kind === 'web' && linkedGitHubRow(resource.url, githubRows)
+      return <li key={resource.id} className="project-row">
+        <span className="wrap-text" title={'path' in resource ? resource.path : 'url' in resource ? resource.url : undefined}>
+          {resource.label}{resource.kind === 'attachment' && <small> · Copy</small>}
+          {row && <GitHubBadges row={row} />}
+        </span>
+        <button type="button" className="action" disabled={pending}
+          onClick={() => run({ action: 'open-resource', projectId, resourceId: resource.id })}>{resource.kind === 'web' ? 'Open link' : 'Reveal'}</button>
+        {!readOnly && <button type="button" className="action" aria-label={'Remove ' + resource.label}
+          onClick={() => editor({ kind: 'remove-resource', value: resource })}>Remove</button>}
+      </li>
+    })}</ul>}
   </Module>
 }

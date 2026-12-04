@@ -2,14 +2,16 @@ import { localCodexThreadId, type CodexWatch } from '../../../shared/codex-track
 import type { LiveRuntime, LiveSignal } from '../../../shared/codex-live'
 import type { AsanaTask, ExternalRef } from '../../../shared/domain'
 
+import { githubRefKey, type GitHubRef, type GitHubSnapshot } from '../../../shared/github'
+
 type ChatDestination = { kind: 'chat'; id: string; live: boolean }
-export type AttentionTarget = ChatDestination | { kind: 'asana'; ref: ExternalRef }
+export type AttentionTarget = ChatDestination | { kind: 'asana'; ref: ExternalRef } | { kind: 'github'; ref: GitHubRef }
 export type Deadline = {
   key: string; title: string; dueOn: string; timing: 'overdue' | 'today' | 'upcoming'; ref: ExternalRef
 }
 export type AttentionEntry = {
   key: string; title: string; reason: string; at: string | null
-  severity: 'action' | 'unread'; source: 'live' | 'saved' | 'asana'; target: AttentionTarget
+  severity: 'action' | 'unread'; source: 'live' | 'saved' | 'asana' | 'github'; target: AttentionTarget
 }
 
 const reasons: Record<LiveSignal['kind'], string> = {
@@ -31,10 +33,11 @@ export function asanaDeadlines(tasks: AsanaTask[], today: string, through: strin
   }).sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.title.localeCompare(b.title))
 }
 
-export function attentionEntries({ live, saved, deadlines, titleFor, archived }: {
+export function attentionEntries({ live, saved, deadlines, titleFor, archived, github }: {
   live: LiveRuntime[]; saved: Pick<CodexWatch, 'id' | 'unread' | 'result'>[]; deadlines: Deadline[]
   titleFor: (id: string) => string
   archived: (id: string) => boolean
+  github?: GitHubSnapshot
 }): AttentionEntry[] {
   const entries = new Map<string, AttentionEntry>()
   const runtime = new Map(live.map((chat) => [chat.id.toLowerCase(), chat]))
@@ -62,6 +65,13 @@ export function attentionEntries({ live, saved, deadlines, titleFor, archived }:
     if (timing === 'upcoming') continue
     entries.set(key, { key, title, at: dueOn, reason: timing === 'today' ? 'Due today' : 'Overdue', severity: 'action',
       source: 'asana', target: { kind: 'asana', ref } })
+  }
+  if (github?.settings.enabled && github.account) {
+    for (const row of github.rows.filter(({ categories }) => categories.includes('review'))) {
+      const key = JSON.stringify(['github', github.account.id, githubRefKey(row.ref), row.reviewId])
+      entries.set(key, { key, title: row.title, reason: 'GitHub review requested', at: row.updatedAt,
+        severity: 'action', source: 'github', target: { kind: 'github', ref: row.ref } })
+    }
   }
   return [...entries.values()].sort((a, b) => Number(a.severity === 'unread') - Number(b.severity === 'unread') ||
     (b.at ?? '').localeCompare(a.at ?? '') || a.key.localeCompare(b.key))

@@ -19,7 +19,9 @@ export function ContextView({ sidebar, children }: { sidebar: ReactNode; childre
   </div>
 }
 
-export function WorkspaceTabs({ chatTitles, projectTitles }: { chatTitles: Map<string, ChatTarget>; projectTitles: Map<string, string> }) {
+export function WorkspaceTabs({ chatTitles, projectTitles, generalChatTitles }: {
+  chatTitles: Map<string, ChatTarget>; projectTitles: Map<string, string>; generalChatTitles: Map<string, string>
+}) {
   const { tabs, history, position, activate, close, move } = useNavigation()
   const selected = history[position]
   return <div className="workspace-toolbar">
@@ -32,7 +34,7 @@ export function WorkspaceTabs({ chatTitles, projectTitles }: { chatTitles: Map<s
     <div className="workspace-tabs" role="tablist" aria-label="Workspace tabs">
       {tabs.map((tab) => {
         const title = (tab.kind === 'chat' ? chatTitles.get(tab.id)?.title
-          : tab.kind === 'project' ? projectTitles.get(tab.id) : undefined) ?? tab.title
+          : tab.kind === 'project' ? projectTitles.get(tab.id) : tab.kind === 'general-chat' ? generalChatTitles.get(tab.id) : undefined) ?? tab.title
         return <div className="workspace-tab" key={tab.key} data-current={selected === tab.key || undefined}>
         <button type="button" role="tab" id={'tab-' + tab.key} aria-selected={selected === tab.key}
           aria-controls={'panel-' + tab.key} tabIndex={selected === tab.key ? 0 : -1} title={title}

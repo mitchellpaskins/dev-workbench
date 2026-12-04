@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { backup, DatabaseSync } from 'node:sqlite'
 import {
   preferences, workItem,
   type Preferences, type WorkItem, type WorkItemDraft
@@ -59,14 +59,14 @@ const migrations = [
   missionMigration
 ]
 
-function migrate(db: DatabaseSync) {
+function migrate(db: DatabaseSync, through = migrations.length) {
   db.exec('BEGIN IMMEDIATE')
   try {
     const actual = db.prepare('PRAGMA user_version').get()?.user_version
     if (typeof actual !== 'number' || actual > migrations.length || actual < 0) {
       throw new Error('Unsupported Workbench database version')
     }
-    for (const [index, sql] of migrations.entries()) {
+    for (const [index, sql] of migrations.slice(0, through).entries()) {
       if (index < actual) continue
       db.exec(sql)
       if (index === 2) {
@@ -79,6 +79,31 @@ function migrate(db: DatabaseSync) {
   } catch (error) {
     db.exec('ROLLBACK')
     throw error
+  }
+}
+
+export function verifyWorkspaceBackup(filename: string) {
+  const expected = new DatabaseSync(':memory:')
+  try {
+    const source = new DatabaseSync(filename, { readOnly: true })
+    try {
+      source.exec('PRAGMA trusted_schema = OFF')
+      const version = source.prepare('PRAGMA user_version').get()?.user_version
+      if (typeof version !== 'number' || version < 12 || version > migrations.length) {
+        throw new Error('Unsupported workspace schema')
+      }
+      migrate(expected, version)
+      const schema = "SELECT type, name, sql FROM sqlite_schema WHERE substr(name, 1, 7) <> 'sqlite_' ORDER BY type, name"
+      if (JSON.stringify(source.prepare(schema).all()) !== JSON.stringify(expected.prepare(schema).all()) ||
+        source.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok' ||
+        source.prepare('PRAGMA foreign_key_check').get()) {
+        throw new Error('Invalid workspace database')
+      }
+    } finally {
+      source.close()
+    }
+  } finally {
+    expected.close()
   }
 }
 
@@ -225,6 +250,7 @@ export function openWorkItems(filename: string) {
         sidebarCollapsed === undefined ? null : Number(sidebarCollapsed), missionOpen === undefined ? null : Number(missionOpen)
       ))
     },
+    backupTo: (path: string) => backup(db, path),
     close: () => db.close()
   }
 }

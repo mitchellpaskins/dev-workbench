@@ -659,3 +659,117 @@ main > .empty { padding-inline: 20px; }
   border-radius: 5px; overflow-wrap: anywhere; }
 .command-palette li[aria-selected="true"], .command-palette li:hover { background: var(--selected); }
 .command-palette > p { padding: 6px 8px; }
+
+.outlook-form, .outlook-form label, .outlook-events li {
+  display: grid;
+  gap: 4px;
+}
+
+.outlook-form, .outlook-events {
+  gap: 8px;
+}
+
+.outlook-form input {
+  min-width: 0;
+  width: 100%;
+}
+
+.outlook-form button {
+  justify-self: start;
+}
+
+.outlook-events li {
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+
+.outlook-next {
+  overflow-wrap: anywhere;
+}
+
+.outlook-account, .outlook-messages li {
+  overflow-wrap: anywhere;
+}
+
+.outlook-messages li {
+  padding-block: 6px;
+}
+
+.outlook-messages summary {
+  cursor: pointer;
+}
+
+.outlook-unread {
+  margin-inline-start: 0.5rem;
+}
+
+.outlook-sender {
+  display: block;
+}
+
+.outlook-rsvp-button {
+  justify-self: start;
+}
+
+.outlook-form .outlook-rsvp-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.outlook-rsvp-checkbox input {
+  width: auto;
+}
+
+.github-filter {
+  display: grid;
+  margin-block: 8px;
+  gap: 4px;
+}
+
+.general-chat {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 10px;
+  padding: 14px;
+}
+
+.general-chat header, .general-composer label:first-child {
+  overflow-wrap: anywhere;
+}
+
+.general-transcript {
+  flex: 1;
+  min-height: 8rem;
+  overflow-y: auto;
+}
+
+.general-turn {
+  display: grid;
+  gap: 12px;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.general-question, .general-answer {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.general-question p {
+  white-space: pre-wrap;
+}
+
+.general-composer {
+  display: grid;
+  gap: 8px;
+}
+
+.general-composer textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+}

@@ -9,6 +9,11 @@ import { preferences } from '../shared/domain'
 import { checklistChannel, checklistReply } from '../shared/checklist'
 import { organisationChannel, organisationSnapshot } from '../shared/organisation'
 import { projectChannel, projectReply } from '../shared/projects'
+import { workspaceBackupChannel, workspaceBackupReply } from '../shared/workspace-backup'
+import { aiChatChannel, aiChatReply } from '../shared/ai-chat'
+import { githubChannel, githubSnapshot } from '../shared/github'
+import { outlookInboxChannel, outlookInboxSnapshot } from '../shared/outlook-inbox'
+import { outlookChannel, outlookSnapshot } from '../shared/outlook'
 import { missionChannel, missionSnapshot } from '../shared/mission'
 import {
   asanaChannel,
@@ -21,6 +26,21 @@ import {
 } from '../shared/ipc'
 
 const bridge: WorkbenchBridge = {
+  async workspaceBackup(action) {
+    return workspaceBackupReply.parse(await ipcRenderer.invoke(workspaceBackupChannel, action))
+  },
+  async aiChat(request) {
+    return aiChatReply.parse(await ipcRenderer.invoke(aiChatChannel, request))
+  },
+  async github(request) {
+    return githubSnapshot.parse(await ipcRenderer.invoke(githubChannel, request))
+  },
+  async outlookInbox(request) {
+    return outlookInboxSnapshot.parse(await ipcRenderer.invoke(outlookInboxChannel, request))
+  },
+  async outlook(request) {
+    return outlookSnapshot.parse(await ipcRenderer.invoke(outlookChannel, request))
+  },
   async mission(request) {
     return missionSnapshot.parse(await ipcRenderer.invoke(missionChannel, request))
   },

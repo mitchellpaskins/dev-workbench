@@ -10,6 +10,11 @@ import { preferences } from '../../shared/domain'
 import { checklistArgs, checklistChannel, checklistReply, type ChecklistOwner } from '../../shared/checklist'
 import { organisationChannel, organisationRequest, organisationSnapshot } from '../../shared/organisation'
 import { projectArgs, projectChannel, projectReply } from '../../shared/projects'
+import { workspaceBackupArgs, workspaceBackupChannel, workspaceBackupReply } from '../../shared/workspace-backup'
+import { aiChatArgs, aiChatChannel, aiChatReply } from '../../shared/ai-chat'
+import { githubArgs, githubChannel, githubSnapshot } from '../../shared/github'
+import { outlookInboxArgs, outlookInboxChannel, outlookInboxSnapshot } from '../../shared/outlook-inbox'
+import { outlookArgs, outlookChannel, outlookSnapshot } from '../../shared/outlook'
 import { missionArgs, missionChannel, missionSnapshot } from '../../shared/mission'
 import {
   asanaActionRequest, asanaChannel,
@@ -32,7 +37,7 @@ export function registerWorkspace(
   store: WorkspaceStore,
   overview: () => Promise<WorkbenchSnapshot>,
   checklistCommand: (owner: ChecklistOwner) => string | null,
-  services: Pick<WorkbenchBridge, 'projects' | 'codexHistory' | 'codexIngest' | 'codexLive' | 'codexTransfer' | 'codexServer' | 'codexSend' | 'codexHandoff' | 'codexTracking' | 'copyCodexText' | 'asana'>
+  services: Pick<WorkbenchBridge, 'projects' | 'codexHistory' | 'codexIngest' | 'codexLive' | 'codexTransfer' | 'codexServer' | 'codexSend' | 'codexHandoff' | 'codexTracking' | 'copyCodexText' | 'asana' | 'outlook' | 'outlookInbox' | 'github' | 'aiChat' | 'workspaceBackup'>
 ) {
   function handle<Args extends unknown[], Result>(
     channel: string,
@@ -60,6 +65,11 @@ export function registerWorkspace(
   handle(snapshotChannel, snapshotRequest, snapshotSchema, overview)
   handle(organisationChannel, organisationRequest, organisationSnapshot, store.organise)
   handle(projectChannel, projectArgs, projectReply, services.projects)
+  handle(workspaceBackupChannel, workspaceBackupArgs, workspaceBackupReply, services.workspaceBackup)
+  handle(aiChatChannel, aiChatArgs, aiChatReply, services.aiChat)
+  handle(githubChannel, githubArgs, githubSnapshot, services.github)
+  handle(outlookInboxChannel, outlookInboxArgs, outlookInboxSnapshot, services.outlookInbox)
+  handle(outlookChannel, outlookArgs, outlookSnapshot, services.outlook)
   handle(missionChannel, missionArgs, missionSnapshot, store.mission)
   handle(checklistChannel, checklistArgs, checklistReply, (request) => ({
     ...store.checklist(request), command: checklistCommand(request.owner)

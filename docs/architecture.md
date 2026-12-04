@@ -51,6 +51,26 @@ Asana tokens are validated against the account before main saves them. The nativ
 
 A separate versioned `asana.sqlite` database holds connection metadata, selected workspaces and cached incomplete assigned-task summaries and parent references. Successful full refreshes replace the cache in a transaction. A failed page leaves the previous snapshot available. A connection change invalidates work in flight, and local writes check the connection revision before updating cached rows. Descriptions, comments and incomplete child lists are read on demand from Asana. See [Asana integration](asana-integration.md).
 
+## Outlook boundaries
+
+The Outlook integration runs in Workbench main and uses a Microsoft Entra desktop registration, browser sign-in, a state-checked loopback callback and PKCE. Calendar access starts with delegated read-only scope. Invitation responses use a separate opt-in to delegated write scope and identify the signed-in account. Safe Storage encrypts the refresh credential in the Workbench profile. Calendar summaries, link destinations and access tokens stay in memory. The renderer can read the daily widget snapshot and ask main to open a validated link by event ID. Main shares one refresh at a time and retains the previous snapshot if a page fails. See [Outlook integration](outlook-integration.md).
+
+For invitation responses, main checks the account, cached event ID and Graph change key, then verifies the exact event before it submits the selected action. An encrypted record of the attempt is saved before the write and prevents repeats while the event is actionable. Graph acknowledgment and a calendar-confirmed response are displayed separately. The visible calendar includes upcoming invitations and uses busy events on the default calendar for overlap checks.
+
+The inbox uses a separate encrypted refresh credential and Microsoft Graph delegated scopes for message read-state changes and account identification. Main loads bounded recent and unread summaries from the Inbox folder and exposes them as text. A mailbox action checks the account and cached message ID and patches only the read flag. The visible value changes after Graph returns the same message ID and requested state. The IPC bridge exposes account identity, message summaries and explicit actions for individual messages.
+
+## GitHub boundaries
+
+Workbench main reads the active GitHub CLI credential after the user enables the feed. It sends credentials to GitHub.com’s API and exposes bounded, provider-validated PR summaries through typed IPC. Opening a pull request constructs a GitHub URL from a validated repository and PR number. Account or repository changes clear prior activity. The shell shares the feed across Mission Control, review alerts and matching contextual PR links.
+
+## General chat providers
+
+The chat capability catalogue separates workspace and message context and identifies which composer controls are supported. The Codex adapter retains its workspace and App Server protocol. General-purpose providers expose model discovery and streamed text through a narrow main-process interface. Ollama runs on a fixed loopback address. In-memory general chats use independent IDs and turns and supply only the composer’s selected text history.
+
+## Workspace backup and restore
+
+An online SQLite snapshot and the managed attachment files referenced by that snapshot form the versioned Workbench backup. The archive stores hashes and bounded lengths for each file. Restore stages and validates a new workspace, checks the SQLite schema and attachment inventory, and publishes an atomic profile marker only after confirmation. The application resolves the active workspace root before opening SQLite, project attachments and GitHub repository settings. The previous workspace remains separately available. Provider credentials and sessions use their own profile paths.
+
 ## Integration behavior
 
 The initial UI reads a single overview page per active adapter. Dedicated use cases can preserve cursors and expose pagination as providers are added. Provider failure degrades its own response and preserves the remaining overview. Codex capability flags describe features actually exposed by the active adapter, and execution data records its evidence level. Use authoritative runtime events when available and represent missing information as unknown. Demo adapters are injected only by the demo build. An in-memory SQLite database gives the demo the same workspace behavior as local mode. Its synthetic providers have no real destinations or submission actions.

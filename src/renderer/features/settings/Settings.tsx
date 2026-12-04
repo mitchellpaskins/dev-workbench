@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { CodexServerSettings, type useCodexServer } from './CodexServer'
 import { defaultPreferences, preferences, type Preferences } from '../../../shared/domain'
+import { WorkspaceBackup } from './WorkspaceBackup'
 import { useProduct } from '../../product'
 
 export function Settings({ current, codexServer, demo, pending, save }: {
@@ -68,6 +69,7 @@ export function Settings({ current, codexServer, demo, pending, save }: {
           missionWidth: defaultPreferences.missionWidth
         }, 'Panel widths reset.')}>Reset panel widths</button>
       </section>
+      {!demo && product.workspaceBackup && <WorkspaceBackup />}
       {!demo && <CodexServerSettings {...codexServer} />}
       {!demo && <section className="settings-section" aria-labelledby="codex-settings-heading">
         <h2 id="codex-settings-heading">Codex local discovery</h2>

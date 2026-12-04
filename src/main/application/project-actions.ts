@@ -7,7 +7,12 @@ import { webLink } from '../../shared/transcript-links'
 import type { ProjectStore } from '../database/projects'
 
 type PickKind = Extract<ProjectRequest, { action: 'pick-resource' }>['kind']
-const maxAttachment = 50 * 1024 * 1024
+export const maxAttachment = 50 * 1024 * 1024
+
+export function managedAttachmentName(resource: Extract<ProjectResource, { kind: 'attachment' }>) {
+  const extension = extname(resource.label)
+  return resource.id + (/^\.[a-z0-9]{1,15}$/i.test(extension) ? extension : '')
+}
 
 export function projectActions(store: ProjectStore, dependencies: {
   root?: string
@@ -16,11 +21,6 @@ export function projectActions(store: ProjectStore, dependencies: {
   reveal: (path: string) => void
   openWeb: (url: string) => Promise<void>
 }) {
-  function managedPath(projectId: string, resource: Extract<ProjectResource, { kind: 'attachment' }>) {
-    const extension = extname(resource.label)
-    return join(dependencies.root!, projectId, resource.id + (/^\.[a-z0-9]{1,15}$/i.test(extension) ? extension : ''))
-  }
-
   async function pick(projectId: string, kind: PickKind): Promise<ProjectReply> {
     if (!dependencies.root) return { status: 'unavailable' }
     const source = await dependencies.pick(kind)
@@ -40,7 +40,7 @@ export function projectActions(store: ProjectStore, dependencies: {
       const value = { id, kind, label } as const
       const parent = join(dependencies.root, projectId)
       await mkdir(parent, { recursive: true, mode: 0o700 })
-      const target = managedPath(projectId, value)
+      const target = join(dependencies.root, projectId, managedAttachmentName(value))
       await copyFile(path, target, constants.COPYFILE_EXCL)
       copied = target
       if ((await stat(target)).size > maxAttachment) return { status: 'file-too-large' }
@@ -63,7 +63,7 @@ export function projectActions(store: ProjectStore, dependencies: {
         if (!url) return { status: 'unavailable' }
         await dependencies.openWeb(url)
       } else {
-        const stored = resource.kind === 'attachment' ? dependencies.root && managedPath(projectId, resource) : resource.path
+        const stored = resource.kind === 'attachment' ? dependencies.root && join(dependencies.root, projectId, managedAttachmentName(resource)) : resource.path
         if (!stored || !isAbsolute(stored)) return { status: 'unavailable' }
         const path = await realpath(stored)
         if (resource.kind === 'attachment' && path !== stored) return { status: 'unavailable' }
@@ -96,7 +96,7 @@ export function projectActions(store: ProjectStore, dependencies: {
         const value = store.removeResource(request.projectId, request.resourceId)
         if (!value) return { status: 'conflict' }
         if (value.kind === 'attachment' && dependencies.root) {
-          await rm(managedPath(request.projectId, value), { force: true }).catch(() => {})
+          await rm(join(dependencies.root, request.projectId, managedAttachmentName(value)), { force: true }).catch(() => {})
         }
         return { status: 'ok' }
       }

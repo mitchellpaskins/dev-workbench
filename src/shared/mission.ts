@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const widgetId = z.enum(['attention', 'running', 'deadlines', 'connections'])
+export const widgetId = z.enum(['attention', 'running', 'deadlines', 'connections', 'calendar', 'inbox', 'github'])
 export const widgetSetting = z.strictObject({
   id: widgetId, enabled: z.boolean(), collapsed: z.boolean()
 })

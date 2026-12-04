@@ -1,3 +1,4 @@
+import { chatProviders } from '../../../shared/ai-chat'
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { maxLiveImages, type CodexLiveAction, type CodexLiveReply, type LiveChat, type LiveImage, type LivePrompt, type QueuedMessage } from '../../../shared/codex-live'
@@ -407,23 +408,23 @@ function LiveChatPanel({ id, workId, active, find, openFind, closeFind }: {
       </ul>}
       {!supportsImages && Boolean(draft.images.length) && <p className="muted">Choose a model that supports images or remove them to send.</p>}
       <div className="live-composer-options">
-        {models.length > 0 && <>
+        {chatProviders.codex.capabilities.modelSelection && models.length > 0 && <>
           <label>Model
-            <select value={draft.model} disabled={!ready || pending || chat?.running} onChange={(event) =>
+            <select aria-label="Model" value={draft.model} disabled={!ready || pending || chat?.running} onChange={(event) =>
               changeDraft({ model: event.target.value, effort: '' })}>
               <option value="">{chat?.model ? 'Current · ' + (models.find(({ model }) => model === chat.model)?.displayName ?? chat.model) : 'Chat default'}</option>
               {draft.model && !models.some(({ model }) => model === draft.model) && <option value={draft.model} disabled>{draft.model} · Unavailable</option>}
               {models.map(({ model, displayName }) => <option key={model} value={model}>{displayName}</option>)}
             </select>
           </label>
-          <label>Reasoning effort
-            <select value={draft.effort} disabled={!ready || pending || chat?.running || !model?.efforts.length}
+          {chatProviders.codex.capabilities.reasoningEffort && <label>Reasoning effort
+            <select aria-label="Reasoning effort" value={draft.effort} disabled={!ready || pending || chat?.running || !model?.efforts.length}
               onChange={(event) => changeDraft({ effort: event.target.value })}>
               <option value="">{draft.model ? 'Model default' + (model?.defaultEffort ? ' · ' + model.defaultEffort : '') :
                 'Current' + (chat?.effort ? ' · ' + chat.effort : '')}</option>
               {model?.efforts.map(({ value, description }) => <option key={value} value={value} title={description}>{value}</option>)}
             </select>
-          </label>
+          </label>}
         </>}
         <button type="button" className="action" disabled={!ready || workspaceRemoved || pending || !supportsImages || draft.images.length >= maxLiveImages}
           onClick={() => void execute({ action: 'pick-images', id, existing: draft.images.map(({ id }) => id) })}>Attach images…</button>
