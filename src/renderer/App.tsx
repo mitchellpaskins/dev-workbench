@@ -503,7 +503,7 @@ export function App() {
             preview={(width) => previewWidth('missionWidth', width)} commit={(width) => commitWidth('missionWidth', width)} />}
           <MissionControl widgets={mission.query.data?.widgets ?? defaultWidgets} entries={outstanding} running={running}
             deadlines={deadlines} connections={visibleProviders.map(({ key, name }) => ({ name, status: snapshot?.[key] }))}
-            sources={{ attention: codexFeed, live: liveFeed, overview: overviewFeed }} hasAsana={product.asana} hasOutlook={product.outlook}
+            sources={{ attention: codexFeed, live: liveFeed, overview: overviewFeed }} hasAsana={product.asana} hasGoogle={product.google}
             github={product.github && snapshot?.mode === 'local' ? github : null}
             pending={mission.query.isPending || mission.actions.isPending} error={missionError}
             change={(widgets) => mission.actions.mutate({ action: 'configure', widgets })}

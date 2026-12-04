@@ -15,3 +15,6 @@ github-activity.json*
 *.workbench-backup
 workspace-generation.json*
 workspace-generations/
+google-calendar-token.bin*
+google-inbox-token.bin*
+client_secret*.json

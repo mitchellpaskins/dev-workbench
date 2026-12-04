@@ -1,12 +1,9 @@
 import { z } from 'zod'
 
-export const outlookRegistration = z.strictObject({ clientId: z.uuid(), tenantId: z.uuid().nullable() })
-export type OutlookRegistration = z.infer<typeof outlookRegistration>
-
 const timestamp = z.iso.datetime()
 const eventId = z.string().min(1).max(2048)
 const eventVersion = z.string().min(1).max(2048)
-export const outlookAccount = z.strictObject({ id: eventId, address: z.string().min(1).max(500) })
+export const googleAccount = z.strictObject({ id: eventId, address: z.string().min(1).max(500) })
 export const invitationDecision = z.enum(['accept', 'tentative', 'decline'])
 export type InvitationDecision = z.infer<typeof invitationDecision>
 const invitation = z.strictObject({
@@ -20,18 +17,19 @@ const calendarEvent = z.strictObject({
   allDay: z.boolean(), awaitingResponse: z.boolean(), canOpen: z.boolean(), canJoin: z.boolean(),
   invitation: invitation.optional()
 })
-export const outlookSnapshot = z.strictObject({
+export const googleCalendarSnapshot = z.strictObject({
   state: z.enum(['unavailable', 'disconnected', 'connected', 'reconnect']),
-  responseAccount: outlookAccount.nullable(),
+  account: googleAccount.nullable(),
+  responseAccount: googleAccount.nullable(),
   updatedAt: timestamp.nullable(),
   dayStart: timestamp.nullable(),
   events: z.array(calendarEvent),
   error: z.string().nullable()
 })
-const outlookRequest = z.discriminatedUnion('action', [
+const googleCalendarRequest = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('read') }),
   z.strictObject({ action: z.literal('refresh') }),
-  z.strictObject({ action: z.literal('connect'), registration: outlookRegistration }),
+  z.strictObject({ action: z.literal('connect') }),
   z.strictObject({ action: z.literal('enable-responses') }),
   z.strictObject({
     action: z.literal('respond'), accountId: eventId, id: eventId, version: eventVersion,
@@ -41,10 +39,10 @@ const outlookRequest = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('disconnect') }),
   z.strictObject({ action: z.literal('open'), id: eventId, target: z.enum(['event', 'meeting']) })
 ])
-export const outlookArgs = z.tuple([outlookRequest])
-export const outlookChannel = 'workbench:outlook'
-export type OutlookSnapshot = z.infer<typeof outlookSnapshot>
-export type OutlookRequest = z.infer<typeof outlookRequest>
+export const googleCalendarArgs = z.tuple([googleCalendarRequest])
+export const googleCalendarChannel = 'workbench:google-calendar'
+export type GoogleCalendarSnapshot = z.infer<typeof googleCalendarSnapshot>
+export type GoogleCalendarRequest = z.infer<typeof googleCalendarRequest>
 
 export function calendarDay(now: Date) {
   const start = new Date(now)

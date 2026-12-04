@@ -43,7 +43,7 @@ it('backs up the live workspace and restores a portable generation with a switch
       await mkdir(parent, { recursive: true })
       await writeFile(join(parent, attachmentId + '.txt'), 'portable attachment')
       await writeFile(join(parent, 'unlinked.txt'), 'orphan file marker')
-      await writeFile(join(source.root, 'outlook-token.bin'), 'credential-file-fixture')
+      await writeFile(join(source.root, 'google-inbox-token.bin'), 'credential-file-fixture')
       await githubSettingsFile(join(source.root, 'github-activity.json')).save({ enabled: true, repos: ['example/workbench'] })
       await exportWorkspace(source.root, file, db.backupTo)
     } finally { db.close() }

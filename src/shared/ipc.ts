@@ -10,8 +10,8 @@ import type { ProjectReply, ProjectRequest } from './projects'
 import type { WorkspaceBackupAction, WorkspaceBackupReply } from './workspace-backup'
 import type { AiChatAction, AiChatReply } from './ai-chat'
 import type { GitHubRequest, GitHubSnapshot } from './github'
-import type { OutlookInboxRequest, OutlookInboxSnapshot } from './outlook-inbox'
-import type { OutlookRequest, OutlookSnapshot } from './outlook'
+import type { GoogleInboxRequest, GoogleInboxSnapshot } from './google-inbox'
+import type { GoogleCalendarRequest, GoogleCalendarSnapshot } from './google-calendar'
 import type { MissionRequest, MissionSnapshot } from './mission'
 import { codexTrackingRequest, type CodexTrackingReply, type CodexTrackingRequest } from './codex-tracking'
 import {
@@ -100,8 +100,8 @@ export interface WorkbenchBridge {
   workspaceBackup(action: WorkspaceBackupAction): Promise<WorkspaceBackupReply>
   aiChat(request: AiChatAction): Promise<AiChatReply>
   github(request: GitHubRequest): Promise<GitHubSnapshot>
-  outlookInbox(request: OutlookInboxRequest): Promise<OutlookInboxSnapshot>
-  outlook(request: OutlookRequest): Promise<OutlookSnapshot>
+  googleInbox(request: GoogleInboxRequest): Promise<GoogleInboxSnapshot>
+  googleCalendar(request: GoogleCalendarRequest): Promise<GoogleCalendarSnapshot>
   mission(request: MissionRequest): Promise<MissionSnapshot>
   organisation(request: OrganisationRequest): Promise<OrganisationSnapshot>
   checklist(request: ChecklistRequest): Promise<z.infer<typeof checklistReply>>

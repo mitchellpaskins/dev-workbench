@@ -40,7 +40,7 @@ function GitHubSettingsForm({ settings, busy, save }: {
     setError('')
     save({ enabled: true, repos: parsed.data })
   }
-  return <form className="outlook-form" onSubmit={submit}>
+  return <form className="service-form" onSubmit={submit}>
     <label>Repositories (owner/name)
       <textarea rows={2} value={text} onChange={(event) => setText(event.target.value)} disabled={busy} />
     </label>
@@ -71,7 +71,7 @@ export function GitHubActivity({ source }: { source: ReturnType<typeof useGitHub
         actions.mutate({ action: 'configure', settings }, { onSuccess: () => setEditing(false) })} />
     </>}
     {snapshot?.settings.enabled && <>
-      {snapshot.account && <p className="muted outlook-account">{snapshot.account.login}</p>}
+      {snapshot.account && <p className="muted service-account">{snapshot.account.login}</p>}
       {snapshot.partial && <p className="muted" role="status">GitHub returned a limited set of results.</p>}
       {error && snapshot.syncedAt && <p className="muted">Showing the last successful GitHub refresh.</p>}
       <div className="button-group">

@@ -119,9 +119,9 @@ Use **Choose a prompt** on a linked chat, select a saved template, then click **
 
 Connect the account signed in to GitHub CLI to see pull requests and review requests in Mission Control. [GitHub setup](docs/github-integration.md)
 
-## Outlook calendar and inbox
+## Gmail and Google Calendar
 
-Workbench displays today's Microsoft 365 calendar and recent or unread inbox messages in Mission Control. You can enable responses to upcoming invitations. The inbox supports message previews and marking messages read or unread. See [Outlook setup](docs/outlook-integration.md) for Microsoft Entra registration, sign-in and account verification.
+Connect your Google account in Mission Control to see upcoming events, respond to invitations, and preview recent or unread Gmail messages. [Google setup and verification](docs/google-integration.md)
 
 ## Connect Asana
 

@@ -51,13 +51,11 @@ Asana tokens are validated against the account before main saves them. The nativ
 
 A separate versioned `asana.sqlite` database holds connection metadata, selected workspaces and cached incomplete assigned-task summaries and parent references. Successful full refreshes replace the cache in a transaction. A failed page leaves the previous snapshot available. A connection change invalidates work in flight, and local writes check the connection revision before updating cached rows. Descriptions, comments and incomplete child lists are read on demand from Asana. See [Asana integration](asana-integration.md).
 
-## Outlook boundaries
+## Google boundaries
 
-The Outlook integration runs in Workbench main and uses a Microsoft Entra desktop registration, browser sign-in, a state-checked loopback callback and PKCE. Calendar access starts with delegated read-only scope. Invitation responses use a separate opt-in to delegated write scope and identify the signed-in account. Safe Storage encrypts the refresh credential in the Workbench profile. Calendar summaries, link destinations and access tokens stay in memory. The renderer can read the daily widget snapshot and ask main to open a validated link by event ID. Main shares one refresh at a time and retains the previous snapshot if a page fails. See [Outlook integration](outlook-integration.md).
+Google Calendar and Gmail use a Google Cloud Desktop registration, browser OAuth with PKCE, and a state-checked loopback callback in main. Safe Storage holds separate credentials for each widget. Calendar starts with read-only event access. Enabling invitation responses requires explicit consent and the same Google account.
 
-For invitation responses, main checks the account, cached event ID and Graph change key, then verifies the exact event before it submits the selected action. An encrypted record of the attempt is saved before the write and prevents repeats while the event is actionable. Graph acknowledgment and a calendar-confirmed response are displayed separately. The visible calendar includes upcoming invitations and uses busy events on the default calendar for overlap checks.
-
-The inbox uses a separate encrypted refresh credential and Microsoft Graph delegated scopes for message read-state changes and account identification. Main loads bounded recent and unread summaries from the Inbox folder and exposes them as text. A mailbox action checks the account and cached message ID and patches only the read flag. The visible value changes after Graph returns the same message ID and requested state. The IPC bridge exposes account identity, message summaries and explicit actions for individual messages.
+Main pages through the primary calendar, validates links and returns only the event summaries used by Mission Control. It verifies the exact attendee and event version before an invitation write and confirms the result from Google. The Gmail inbox resolves bounded recent and unread message summaries by ID, returns text previews, and changes the unread label for explicitly selected messages. Failed reads retain the last successful results. See [Google integration](google-integration.md).
 
 ## GitHub boundaries
 

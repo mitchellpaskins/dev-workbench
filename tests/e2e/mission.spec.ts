@@ -68,7 +68,7 @@ test('configures widgets, opens the exact approval, and keeps acknowledgement lo
     await deadlines.click()
     await expect(panel.getByRole('region', { name: 'Asana deadlines' })).toHaveCount(0)
     const widgetOrder = await panel.locator('.mission-section').evaluateAll((widgets) => widgets.map((widget) => widget.getAttribute('aria-label')))
-    expect(widgetOrder).toEqual(['Needs Attention', 'Connections', 'Running chats', 'Outlook calendar', 'Outlook inbox', 'GitHub activity'])
+    expect(widgetOrder).toEqual(['Needs Attention', 'Connections', 'Running chats', 'Google Calendar', 'Gmail inbox', 'GitHub activity'])
     await running.getByRole('button', { name: 'Running chats', exact: true }).click()
     await expect(running.getByText(runningName)).toHaveCount(0)
 

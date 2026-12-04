@@ -660,64 +660,64 @@ main > .empty { padding-inline: 20px; }
 .command-palette li[aria-selected="true"], .command-palette li:hover { background: var(--selected); }
 .command-palette > p { padding: 6px 8px; }
 
-.outlook-form, .outlook-form label, .outlook-events li {
+.service-form, .service-form label, .service-events li {
   display: grid;
   gap: 4px;
 }
 
-.outlook-form, .outlook-events {
+.service-form, .service-events {
   gap: 8px;
 }
 
-.outlook-form input {
+.service-form input {
   min-width: 0;
   width: 100%;
 }
 
-.outlook-form button {
+.service-form button {
   justify-self: start;
 }
 
-.outlook-events li {
+.service-events li {
   padding-block: 6px;
   overflow-wrap: anywhere;
 }
 
-.outlook-next {
+.service-next {
   overflow-wrap: anywhere;
 }
 
-.outlook-account, .outlook-messages li {
+.service-account, .service-messages li {
   overflow-wrap: anywhere;
 }
 
-.outlook-messages li {
+.service-messages li {
   padding-block: 6px;
 }
 
-.outlook-messages summary {
+.service-messages summary {
   cursor: pointer;
 }
 
-.outlook-unread {
+.service-unread {
   margin-inline-start: 0.5rem;
 }
 
-.outlook-sender {
+.service-sender {
   display: block;
 }
 
-.outlook-rsvp-button {
+.service-rsvp-button {
   justify-self: start;
 }
 
-.outlook-form .outlook-rsvp-checkbox {
+.service-form .service-rsvp-checkbox {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.outlook-rsvp-checkbox input {
+.service-rsvp-checkbox input {
   width: auto;
 }
 

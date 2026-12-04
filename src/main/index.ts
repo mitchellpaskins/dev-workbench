@@ -18,9 +18,9 @@ import { asanaTokenVault, promptForAsanaToken } from './integrations/asana/crede
 import { asanaService, unavailableAsana } from './integrations/asana/service'
 import { githubService, githubSettingsFile, unavailableGitHub } from './integrations/github/service'
 import { credentialVault } from './integrations/credential-vault'
-import { OutlookError } from './integrations/outlook/auth'
-import { outlookInboxCredential, outlookInboxService, unavailableOutlookInbox } from './integrations/outlook/inbox'
-import { outlookCredential, outlookService, unavailableOutlook } from './integrations/outlook/service'
+import { GoogleError, readGoogleRegistration } from './integrations/google/auth'
+import { googleInboxCredential, googleInboxService, unavailableGoogleInbox } from './integrations/google/inbox'
+import { googleCalendarCredential, googleCalendarService, unavailableGoogleCalendar } from './integrations/google/service'
 import { codexDirectSend } from './integrations/codex/send'
 import { codexLive } from './integrations/codex/live'
 import { managedCodex } from './integrations/codex/managed'
@@ -156,20 +156,31 @@ app.whenReady().then(async () => {
     store: githubSettingsFile(join(workspaceRoot, 'github-activity.json')),
     openExternal: (url) => shell.openExternal(url)
   }) : async () => unavailableGitHub()
-  const outlook = mode === 'local' && product.outlook ? outlookService({
-    vault: credentialVault(join(app.getPath('userData'), 'outlook-token.bin'), outlookCredential,
-      () => new OutlookError('OS-backed credential storage is unavailable. Unlock it, then retry.'),
-      () => new OutlookError('Workbench could not read the saved Outlook connection. Reconnect Outlook.', true)),
+  async function pickGoogleRegistration() {
+    if (!window) return null
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Choose your Google Desktop OAuth client', filters: [{ name: 'OAuth client JSON', extensions: ['json'] }],
+      properties: ['openFile']
+    })
+    return result.canceled || !result.filePaths[0] ? null : readGoogleRegistration(result.filePaths[0])
+  }
+
+  const googleCalendar = mode === 'local' && product.google ? googleCalendarService({
+    vault: credentialVault(join(profilePath, 'google-calendar-token.bin'), googleCalendarCredential,
+      () => new GoogleError('OS-backed credential storage is unavailable. Unlock it, then retry.'),
+      () => new GoogleError('Workbench could not read the saved Google Calendar connection. Reconnect Google Calendar.', true)),
+    pickRegistration: pickGoogleRegistration,
     openExternal: (url) => shell.openExternal(url)
-  }) : { command: async () => unavailableOutlook(), close: () => {} }
-  const inbox = mode === 'local' && product.outlook ? outlookInboxService({
-    vault: credentialVault(join(app.getPath('userData'), 'outlook-inbox-token.bin'), outlookInboxCredential,
-      () => new OutlookError('OS-backed credential storage is unavailable. Unlock it, then retry.'),
-      () => new OutlookError('Workbench could not read the saved inbox connection. Reconnect the inbox.', true)),
+  }) : { command: async () => unavailableGoogleCalendar(), close: () => {} }
+  const googleInbox = mode === 'local' && product.google ? googleInboxService({
+    vault: credentialVault(join(profilePath, 'google-inbox-token.bin'), googleInboxCredential,
+      () => new GoogleError('OS-backed credential storage is unavailable. Unlock it, then retry.'),
+      () => new GoogleError('Workbench could not read the saved Gmail connection. Reconnect Gmail.', true)),
+    pickRegistration: pickGoogleRegistration,
     openExternal: (url) => shell.openExternal(url)
-  }) : { command: async () => unavailableOutlookInbox(), close: () => {} }
-  app.once('will-quit', outlook.close)
-  app.once('will-quit', inbox.close)
+  }) : { command: async () => unavailableGoogleInbox(), close: () => {} }
+  app.once('will-quit', googleCalendar.close)
+  app.once('will-quit', googleInbox.close)
 
   let liveAsana: ReturnType<typeof asanaService> | undefined
   if (mode === 'local' && product.asana) {
@@ -519,8 +530,8 @@ app.whenReady().then(async () => {
     workspaceBackup,
     aiChat: generalChats?.command ?? unavailableAiChat,
     github,
-    outlook: outlook.command,
-    outlookInbox: inbox.command,
+    googleCalendar: googleCalendar.command,
+    googleInbox: googleInbox.command,
     asana: asana.command
   })
   app.on('activate', () => {

@@ -1,19 +1,19 @@
 import { useState, type ReactNode } from 'react'
-import { OutlookCalendar } from './OutlookCalendar'
-import { OutlookInbox } from './OutlookInbox'
+import { GoogleCalendar } from './GoogleCalendar'
+import { GmailInbox } from './GmailInbox'
 import { GitHubActivity, type useGitHub } from './GitHubActivity'
 import type { WidgetId, WidgetSettings } from '../../../shared/mission'
 import type { ChatTarget } from '../../navigation'
 import { attentionDate, deadlineDate, type AttentionEntry, type AttentionTarget, type Deadline } from './attention'
 
 const widgetNames: Record<WidgetId, string> = {
-  attention: 'Needs Attention', running: 'Running chats', deadlines: 'Asana deadlines', connections: 'Connections', calendar: 'Outlook calendar', inbox: 'Outlook inbox', github: 'GitHub activity'
+  attention: 'Needs Attention', running: 'Running chats', deadlines: 'Asana deadlines', connections: 'Connections', calendar: 'Google Calendar', inbox: 'Gmail inbox', github: 'GitHub activity'
 }
 
 type FeedState = { loading: boolean; error: boolean; refresh: () => void }
 type Navigate = (target: AttentionTarget) => void
 
-export function MissionControl({ widgets, entries, running, deadlines, connections, sources, hasAsana, hasOutlook, github, pending, error,
+export function MissionControl({ widgets, entries, running, deadlines, connections, sources, hasAsana, hasGoogle, github, pending, error,
   change, openAttention, openTarget, close }: {
   widgets: WidgetSettings
   entries: AttentionEntry[]
@@ -22,7 +22,7 @@ export function MissionControl({ widgets, entries, running, deadlines, connectio
   connections: { name: string; status?: { state: string; detail: string } }[]
   sources: { attention: FeedState; live: FeedState; overview: FeedState }
   hasAsana: boolean
-  hasOutlook: boolean
+  hasGoogle: boolean
   github: ReturnType<typeof useGitHub> | null
   pending: boolean
   error: string | null
@@ -32,7 +32,7 @@ export function MissionControl({ widgets, entries, running, deadlines, connectio
   close: () => void
 }) {
   const [customizing, setCustomizing] = useState(false)
-  const allowed = (id: WidgetId) => (id !== 'deadlines' || hasAsana) && (!['calendar', 'inbox'].includes(id) || hasOutlook) && (id !== 'github' || github !== null)
+  const allowed = (id: WidgetId) => (id !== 'deadlines' || hasAsana) && (!['calendar', 'inbox'].includes(id) || hasGoogle) && (id !== 'github' || github !== null)
   const shown = widgets.filter(({ id }) => allowed(id))
   const asanaState = connections.find(({ name }) => name === 'Asana')?.status?.state
 
@@ -51,8 +51,8 @@ export function MissionControl({ widgets, entries, running, deadlines, connectio
   }
 
   const bodies: Record<WidgetId, ReactNode> = {
-    calendar: <OutlookCalendar />,
-    inbox: <OutlookInbox />,
+    calendar: <GoogleCalendar />,
+    inbox: <GmailInbox />,
     github: github && <GitHubActivity source={github} />,
     attention: <><FeedNotice feed={sources.attention} cached={entries.some(({ source }) => source !== 'asana')} label="chat activity" />
       {hasAsana && sources.overview.error && <FeedNotice feed={sources.overview} cached={deadlines.length > 0} label="Asana deadlines" />}

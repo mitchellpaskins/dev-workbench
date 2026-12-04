@@ -1,19 +1,18 @@
 import { z } from 'zod'
 import {
-  calendarDay, invitationDecision, outlookAccount, outlookRegistration, type InvitationProgress, type OutlookRequest, type OutlookSnapshot
-} from '../../../shared/outlook'
-import { OutlookError, OutlookTokenRejected, refreshOutlookToken, signInOutlook } from './auth'
-import { readCalendar, readCalendarEvent, submitInvitationResponse, type CalendarRecord } from './graph'
-import { readOutlookAccount } from './account'
+  calendarDay, invitationDecision, googleAccount, type InvitationProgress, type GoogleCalendarRequest, type GoogleCalendarSnapshot
+} from '../../../shared/google-calendar'
+import { googleRegistration, GoogleError, GoogleTokenRejected, readGoogleAccount, refreshGoogleToken, signInGoogle } from './auth'
+import { readCalendar, readCalendarEvent, submitInvitationResponse, type CalendarRecord } from './calendar'
 
 const responseAttempt = z.strictObject({
   id: z.string().min(1).max(2048), endsAt: z.iso.datetime(), decision: invitationDecision
 })
-export const outlookCredential = z.strictObject({
-  registration: outlookRegistration, refreshToken: z.string().min(1), responseAccount: outlookAccount.optional(),
-  responseAttempts: z.array(responseAttempt).optional()
+export const googleCalendarCredential = z.strictObject({
+  registration: googleRegistration, refreshToken: z.string().min(1), responseAccount: googleAccount.optional(),
+  account: googleAccount, responseAttempts: z.array(responseAttempt).optional()
 })
-type Credential = z.infer<typeof outlookCredential>
+type Credential = z.infer<typeof googleCalendarCredential>
 type Vault = {
   available: () => boolean
   read: () => Promise<Credential | null>
@@ -21,12 +20,12 @@ type Vault = {
   remove: () => Promise<void>
 }
 
-function empty(state: OutlookSnapshot['state'] = 'disconnected', error: string | null = null): OutlookSnapshot {
-  return { state, responseAccount: null, updatedAt: null, dayStart: null, events: [], error }
+function empty(state: GoogleCalendarSnapshot['state'] = 'disconnected', error: string | null = null): GoogleCalendarSnapshot {
+  return { state, account: null, responseAccount: null, updatedAt: null, dayStart: null, events: [], error }
 }
 
-export function unavailableOutlook() {
-  return empty('unavailable', 'Outlook is unavailable in this workspace.')
+export function unavailableGoogleCalendar() {
+  return empty('unavailable', 'Google Calendar is unavailable in this workspace.')
 }
 
 function calendarRange(from: Date, invitationAccess: boolean) {
@@ -37,14 +36,14 @@ function calendarRange(from: Date, invitationAccess: boolean) {
   return { start: day.start, end: calendarDay(last).end }
 }
 
-export function outlookService({ vault, openExternal, request = fetch, now = () => new Date() }: {
-  vault: Vault; openExternal: (url: string) => Promise<void>; request?: typeof fetch; now?: () => Date
+export function googleCalendarService({ vault, pickRegistration, openExternal, request = fetch, now = () => new Date() }: {
+  vault: Vault; pickRegistration: () => Promise<Credential['registration'] | null>; openExternal: (url: string) => Promise<void>; request?: typeof fetch; now?: () => Date
 }) {
   let snapshot = empty()
   let records: CalendarRecord[] = []
   let credential: Credential | null | undefined
   let access: { accessToken: string; expiresAt: number } | undefined
-  let inFlight: Promise<OutlookSnapshot> | undefined
+  let inFlight: Promise<GoogleCalendarSnapshot> | undefined
   let signIn: AbortController | undefined
   let checkedAt = -Infinity
 
@@ -89,7 +88,7 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
     for (const [id, response] of responses) if (response.event.endsAt <= dayStart) responses.delete(id)
     records = events
     snapshot = {
-      ...snapshot, state: 'connected', responseAccount: credential?.responseAccount ?? null,
+      ...snapshot, state: 'connected', account: credential?.account ?? null, responseAccount: credential?.responseAccount ?? null,
       updatedAt: now().toISOString(), dayStart, error: null
     }
     publish()
@@ -97,7 +96,7 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
 
   async function getAccess(saved: Credential) {
     if (!access || access.expiresAt <= Date.now() + 60_000) {
-      const token = await refreshOutlookToken(request, saved.registration, saved.refreshToken,
+      const token = await refreshGoogleToken(request, saved.registration, saved.refreshToken,
         saved.responseAccount ? 'invitations' : 'calendar')
       if (token.refreshToken && token.refreshToken !== saved.refreshToken) {
         const rotated = { ...saved, refreshToken: token.refreshToken }
@@ -112,8 +111,8 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
   function problem(error: unknown, fallback: string) {
     return {
       ...snapshot,
-      state: error instanceof OutlookError && error.reconnect ? 'reconnect' as const : snapshot.state,
-      error: error instanceof OutlookError ? error.message : fallback
+      state: error instanceof GoogleError && error.reconnect ? 'reconnect' as const : snapshot.state,
+      error: error instanceof GoogleError ? error.message : fallback
     }
   }
 
@@ -132,7 +131,7 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
         access = undefined
         return
       }
-      snapshot = { ...snapshot, state: 'connected', responseAccount: saved.responseAccount ?? null }
+      snapshot = { ...snapshot, state: 'connected', account: saved.account, responseAccount: saved.responseAccount ?? null }
       const day = calendarRange(now(), Boolean(saved.responseAccount))
       for (const attempt of [0, 1]) {
         try {
@@ -140,16 +139,16 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
           update(await readCalendar(request, token, day), day.start)
           return
         } catch (error) {
-          if (!(error instanceof OutlookTokenRejected && attempt === 0)) throw error
+          if (!(error instanceof GoogleTokenRejected && attempt === 0)) throw error
           access = undefined
         }
       }
     } catch (error) {
-      snapshot = problem(error, 'Outlook calendar refresh failed. Try again shortly.')
+      snapshot = problem(error, 'Google Calendar calendar refresh failed. Try again shortly.')
     }
   }
 
-  async function connect(registration: Credential['registration'], enableResponses: boolean) {
+  async function connect(enableResponses: boolean) {
     if (!vault.available()) {
       snapshot = { ...snapshot, error: 'OS-backed credential storage is unavailable. Unlock it, then retry.' }
       return
@@ -157,24 +156,26 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
     const controller = new AbortController()
     signIn = controller
     try {
-      const token = await signInOutlook(request, registration, openExternal, controller.signal,
-        enableResponses ? 'invitations' : 'calendar')
-      if (!token.refreshToken) throw new OutlookError('Microsoft did not grant ongoing access. Check the app registration and consent.')
+      const registration = credential?.registration ?? await pickRegistration()
+      if (!registration || controller.signal.aborted) return
+      const token = await signInGoogle(request, registration, openExternal, controller.signal,
+        enableResponses ? 'invitations' : 'calendar', credential?.account.address)
+      if (!token.refreshToken) throw new GoogleError('Google did not grant ongoing access. Check the app registration and consent.')
       const day = calendarRange(now(), enableResponses)
-      const [events, responseAccount] = await Promise.all([
+      const [events, account] = await Promise.all([
         readCalendar(request, token.accessToken, day, controller.signal),
-        enableResponses ? readOutlookAccount(request, token.accessToken, controller.signal) : undefined
+        readGoogleAccount(request, token.accessToken, controller.signal)
       ])
-      if (credential?.responseAccount && responseAccount?.id !== credential.responseAccount.id) {
-        throw new OutlookError('You chose a different Microsoft account. Disconnect the calendar first to switch accounts.')
+      if (credential?.account && account.id !== credential.account.id) {
+        throw new GoogleError('You chose a different Google account. Disconnect the calendar first to switch accounts.')
       }
       controller.signal.throwIfAborted()
       // After validation, persist and publish the same connection as a single operation.
       signIn = undefined
-      const saved: Credential = { registration, refreshToken: token.refreshToken }
-      if (responseAccount) {
-        saved.responseAccount = responseAccount
-        if (credential?.responseAccount?.id === responseAccount.id) saved.responseAttempts = credential.responseAttempts
+      const saved: Credential = { registration, account, refreshToken: token.refreshToken }
+      if (enableResponses) {
+        saved.responseAccount = account
+        if (credential?.account.id === account.id) saved.responseAttempts = credential.responseAttempts
       }
       await vault.save(saved)
       credential = saved
@@ -183,7 +184,7 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
     } catch (error) {
       if (!controller.signal.aborted) {
         const previousState = snapshot.state
-        snapshot = problem(error, 'Workbench could not connect to Outlook. Check the app permissions and try again.')
+        snapshot = problem(error, 'Workbench could not connect to Google Calendar. Check the app permissions and try again.')
         if (enableResponses && !credential?.responseAccount) snapshot = { ...snapshot, state: previousState }
       }
     } finally {
@@ -203,7 +204,7 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
       access = undefined
       checkedAt = now().getTime()
     } catch {
-      snapshot = { ...snapshot, error: 'Workbench could not remove the saved Outlook connection. Try again.' }
+      snapshot = { ...snapshot, error: 'Workbench could not remove the saved Google Calendar connection. Try again.' }
     }
   }
 
@@ -215,23 +216,23 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
   }
 
   async function saveAttempts(attempts: z.infer<typeof responseAttempt>[]) {
-    if (!credential) throw new OutlookError('Reconnect Outlook before responding.')
+    if (!credential) throw new GoogleError('Reconnect Google Calendar before responding.')
     const next = { ...credential, responseAttempts: attempts }
     await vault.save(next)
     credential = next
   }
 
-  async function respond(input: Extract<OutlookRequest, { action: 'respond' }>) {
+  async function respond(input: Extract<GoogleCalendarRequest, { action: 'respond' }>) {
     try {
       const saved = credential
       if (!saved?.responseAccount || saved.responseAccount.id !== input.accountId || snapshot.state !== 'connected') {
-        throw new OutlookError('Select an invitation from the connected Outlook calendar.')
+        throw new GoogleError('Select an invitation from the connected Google Calendar calendar.')
       }
       const event = records.find(({ id }) => id === input.id)
       const day = calendarRange(now(), true)
       if (responses.has(input.id)) return
       if (snapshot.dayStart !== day.start || !event?.awaitingResponse || event.version !== input.version) {
-        throw new OutlookError('This invitation has changed. Refresh the calendar before responding.')
+        throw new GoogleError('This invitation has changed. Refresh the calendar before responding.')
       }
       const accessToken = await getAccess(saved)
       const latest = await readCalendarEvent(request, accessToken, event.id)
@@ -239,20 +240,20 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
         || latest.startsAt >= day.end || calendarDay(now()).start !== day.start) {
         replaceEvent(event.id, latest && latest.startsAt < day.end && latest.endsAt > day.start ? latest : null)
         publish()
-        throw new OutlookError('This invitation has changed. Review the updated event before responding.')
+        throw new GoogleError('This invitation has changed. Review the updated event before responding.')
       }
 
       const attempts = (credential?.responseAttempts ?? []).filter((attempt) => attempt.endsAt > now().toISOString())
       try {
         await saveAttempts([...attempts, { id: latest.id, endsAt: latest.endsAt, decision: input.decision }])
       } catch {
-        throw new OutlookError('Workbench could not save the local duplicate-response guard. Retry before submitting.')
+        throw new GoogleError('Workbench could not save the local duplicate-response guard. Retry before submitting.')
       }
       let state: InvitationProgress['state'] = 'submitted'
       try {
-        await submitInvitationResponse(request, accessToken, latest.id, input.decision, input.sendResponse)
+        await submitInvitationResponse(request, accessToken, latest, input.decision, input.sendResponse)
       } catch (error) {
-        if (error instanceof OutlookError) {
+        if (error instanceof GoogleError) {
           await saveAttempts(attempts).catch(() => {})
           publish()
           throw error
@@ -277,7 +278,7 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
     return inFlight
   }
 
-  async function command(input: OutlookRequest): Promise<OutlookSnapshot> {
+  async function command(input: GoogleCalendarRequest): Promise<GoogleCalendarSnapshot> {
     if (input.action === 'cancel') {
       signIn?.abort()
       return snapshot
@@ -293,7 +294,7 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
         await openExternal(url)
         return snapshot
       } catch {
-        return { ...snapshot, error: 'Workbench could not open this Outlook link.' }
+        return { ...snapshot, error: 'Workbench could not open this Google Calendar link.' }
       }
     }
     if (input.action === 'read') {
@@ -304,15 +305,15 @@ export function outlookService({ vault, openExternal, request = fetch, now = () 
     }
     if (input.action === 'refresh') return inFlight ?? run(refresh)
     if (inFlight) {
-      if (signIn || input.action === 'connect' || input.action === 'enable-responses') return { ...snapshot, error: 'An Outlook action is already in progress. Try again shortly.' }
+      if (signIn || input.action === 'connect' || input.action === 'enable-responses') return { ...snapshot, error: 'An Google Calendar action is already in progress. Try again shortly.' }
       await inFlight
       return command(input)
     }
-    if (input.action === 'connect') return run(() => connect(input.registration, Boolean(credential?.responseAccount)))
+    if (input.action === 'connect') return run(() => connect(Boolean(credential?.responseAccount)))
     if (input.action === 'enable-responses') {
       const saved = credential
       if (snapshot.state !== 'connected' || !saved || saved.responseAccount) return snapshot
-      return run(() => connect(saved.registration, true))
+      return run(() => connect(true))
     }
     if (input.action === 'respond') return run(() => respond(input))
     return run(disconnect)

@@ -1,16 +1,15 @@
 import { z } from 'zod'
-import { outlookAccount, outlookRegistration } from '../../../shared/outlook'
+import { googleAccount } from '../../../shared/google-calendar'
 import {
-  type OutlookInboxRequest, type OutlookInboxSnapshot, type OutlookMessage
-} from '../../../shared/outlook-inbox'
-import { OutlookError, OutlookTokenRejected, refreshOutlookToken, signInOutlook } from './auth'
-import { inboxLimit, readMailbox, setMessageRead, type MailRecord } from './mail-graph'
-import { readOutlookAccount } from './account'
+  type GoogleInboxRequest, type GoogleInboxSnapshot, type GoogleMessage
+} from '../../../shared/google-inbox'
+import { googleRegistration, GoogleError, GoogleTokenRejected, readGoogleAccount, refreshGoogleToken, signInGoogle } from './auth'
+import { inboxLimit, readMailbox, setMessageRead, type MailRecord } from './mail'
 
-export const outlookInboxCredential = z.strictObject({
-  registration: outlookRegistration, refreshToken: z.string().min(1), account: outlookAccount
+export const googleInboxCredential = z.strictObject({
+  registration: googleRegistration, refreshToken: z.string().min(1), account: googleAccount
 })
-type Credential = z.infer<typeof outlookInboxCredential>
+type Credential = z.infer<typeof googleInboxCredential>
 type Vault = {
   available: () => boolean
   read: () => Promise<Credential | null>
@@ -18,34 +17,34 @@ type Vault = {
   remove: () => Promise<void>
 }
 
-function empty(state: OutlookInboxSnapshot['state'] = 'disconnected'): OutlookInboxSnapshot {
+function empty(state: GoogleInboxSnapshot['state'] = 'disconnected'): GoogleInboxSnapshot {
   return { state, account: null, recent: [], unread: [], updatedAt: null, error: null }
 }
 
-export function unavailableOutlookInbox() {
+export function unavailableGoogleInbox() {
   return empty('unavailable')
 }
 
-function expose({ webUrl, ...record }: MailRecord): OutlookMessage {
+function expose({ webUrl, ...record }: MailRecord): GoogleMessage {
   return { ...record, canOpen: !!webUrl }
 }
 
-export function outlookInboxService({ vault, openExternal, request = fetch, now = () => new Date() }: {
-  vault: Vault; openExternal: (url: string) => Promise<void>; request?: typeof fetch; now?: () => Date
+export function googleInboxService({ vault, pickRegistration, openExternal, request = fetch, now = () => new Date() }: {
+  vault: Vault; pickRegistration: () => Promise<Credential['registration'] | null>; openExternal: (url: string) => Promise<void>; request?: typeof fetch; now?: () => Date
 }) {
   let snapshot = empty()
   let credential: Credential | null | undefined
   let access: { accessToken: string; expiresAt: number } | undefined
   let records = new Map<string, MailRecord>()
-  let inFlight: Promise<OutlookInboxSnapshot> | undefined
+  let inFlight: Promise<GoogleInboxSnapshot> | undefined
   let signIn: AbortController | undefined
   let checkedAt = -Infinity
 
   function fail(error: unknown, fallback: string) {
     snapshot = {
       ...snapshot,
-      state: error instanceof OutlookError && error.reconnect ? 'reconnect' : snapshot.state,
-      error: error instanceof OutlookError ? error.message : fallback
+      state: error instanceof GoogleError && error.reconnect ? 'reconnect' : snapshot.state,
+      error: error instanceof GoogleError ? error.message : fallback
     }
   }
 
@@ -59,7 +58,7 @@ export function outlookInboxService({ vault, openExternal, request = fetch, now 
 
   async function token(saved: Credential) {
     if (access && access.expiresAt > Date.now() + 60_000) return access.accessToken
-    const fresh = await refreshOutlookToken(request, saved.registration, saved.refreshToken, 'inbox')
+    const fresh = await refreshGoogleToken(request, saved.registration, saved.refreshToken, 'inbox')
     if (fresh.refreshToken && fresh.refreshToken !== saved.refreshToken) {
       const rotated = { ...saved, refreshToken: fresh.refreshToken }
       await vault.save(rotated)
@@ -71,16 +70,16 @@ export function outlookInboxService({ vault, openExternal, request = fetch, now 
 
   async function read(saved: Credential) {
     try {
-      return await readMailbox(request, await token(saved), now())
+      return await readMailbox(request, await token(saved), saved.account.address)
     } catch (error) {
-      if (!(error instanceof OutlookTokenRejected)) throw error
+      if (!(error instanceof GoogleTokenRejected)) throw error
       access = undefined
-      return readMailbox(request, await token(credential ?? saved), now())
+      return readMailbox(request, await token(credential ?? saved), saved.account.address)
     }
   }
 
   function checkStorage() {
-    if (!vault.available()) throw new OutlookError('OS-backed credential storage is unavailable. Unlock it, then retry.')
+    if (!vault.available()) throw new GoogleError('OS-backed credential storage is unavailable. Unlock it, then retry.')
   }
 
   async function refresh() {
@@ -98,21 +97,24 @@ export function outlookInboxService({ vault, openExternal, request = fetch, now 
       snapshot = { ...snapshot, state: 'connected', account: saved.account }
       apply(saved.account, await read(saved))
     } catch (error) {
-      fail(error, 'Outlook inbox refresh failed. Try again shortly.')
+      fail(error, 'Gmail refresh failed. Try again shortly.')
     }
   }
 
-  async function connect(registration: Credential['registration']) {
+  async function connect() {
     const controller = new AbortController()
     signIn = controller
     try {
       checkStorage()
-      const result = await signInOutlook(request, registration, openExternal, controller.signal, 'inbox')
-      if (!result.refreshToken) throw new OutlookError('Microsoft did not grant ongoing access. Check the app registration and consent.')
-      const [account, mailbox] = await Promise.all([
-        readOutlookAccount(request, result.accessToken, controller.signal),
-        readMailbox(request, result.accessToken, now(), controller.signal)
-      ])
+      const registration = credential?.registration ?? await pickRegistration()
+      if (!registration || controller.signal.aborted) return
+      const result = await signInGoogle(request, registration, openExternal, controller.signal, 'inbox', credential?.account.address)
+      if (!result.refreshToken) throw new GoogleError('Google did not grant ongoing access. Check the app registration and consent.')
+      const account = await readGoogleAccount(request, result.accessToken, controller.signal)
+      if (credential?.account && credential.account.id !== account.id) {
+        throw new GoogleError('You chose a different Google account. Disconnect Gmail first to switch accounts.')
+      }
+      const mailbox = await readMailbox(request, result.accessToken, account.address, controller.signal)
       controller.signal.throwIfAborted()
       signIn = undefined
       const saved = { registration, account, refreshToken: result.refreshToken }
@@ -121,7 +123,7 @@ export function outlookInboxService({ vault, openExternal, request = fetch, now 
       access = result
       apply(account, mailbox)
     } catch (error) {
-      if (!controller.signal.aborted) fail(error, 'Workbench could not connect to the Outlook inbox. Check your mailbox permissions.')
+      if (!controller.signal.aborted) fail(error, 'Workbench could not connect to the Gmail. Check your mailbox permissions.')
     } finally {
       controller.abort()
       signIn = undefined
@@ -138,20 +140,20 @@ export function outlookInboxService({ vault, openExternal, request = fetch, now 
       access = undefined
       checkedAt = now().getTime()
     } catch {
-      snapshot = { ...snapshot, error: 'Workbench could not remove the Outlook inbox connection. Try again.' }
+      snapshot = { ...snapshot, error: 'Workbench could not remove the Gmail connection. Try again.' }
     }
   }
 
   function findMessage({ accountId, id }: { accountId: string; id: string }) {
     const record = accountId === credential?.account.id && records.get(id)
-    if (!record) throw new OutlookError('This message is no longer available in the connected inbox. Refresh the inbox.')
+    if (!record) throw new GoogleError('This message is no longer available in the connected inbox. Refresh the inbox.')
     return record
   }
 
-  async function setRead(input: Extract<OutlookInboxRequest, { action: 'set-read' }>) {
+  async function setRead(input: Extract<GoogleInboxRequest, { action: 'set-read' }>) {
     try {
       const record = findMessage(input)
-      if (!credential || snapshot.state !== 'connected') throw new OutlookError('Reconnect the inbox to change read state.', true)
+      if (!credential || snapshot.state !== 'connected') throw new GoogleError('Reconnect the inbox to change read state.', true)
       if (record.isRead === input.isRead) return
       await setMessageRead(request, await token(credential), record.id, input.isRead)
       const confirmed = { ...record, isRead: input.isRead }
@@ -175,7 +177,7 @@ export function outlookInboxService({ vault, openExternal, request = fetch, now 
     return inFlight
   }
 
-  async function command(input: OutlookInboxRequest): Promise<OutlookInboxSnapshot> {
+  async function command(input: GoogleInboxRequest): Promise<GoogleInboxSnapshot> {
     if (input.action === 'cancel') {
       signIn?.abort()
       return snapshot
@@ -187,20 +189,20 @@ export function outlookInboxService({ vault, openExternal, request = fetch, now 
     }
     if (input.action === 'refresh') return signIn ? snapshot : inFlight ?? run(refresh)
     if (inFlight) {
-      if (signIn || input.action === 'connect') return { ...snapshot, error: 'An Outlook inbox action is in progress.' }
+      if (signIn || input.action === 'connect') return { ...snapshot, error: 'An Gmail action is in progress.' }
       await inFlight
       return command(input)
     }
-    if (input.action === 'connect') return run(() => connect(input.registration))
+    if (input.action === 'connect') return run(connect)
     if (input.action === 'disconnect') return run(disconnect)
     if (input.action === 'set-read') return run(() => setRead(input))
     try {
       const url = findMessage(input).webUrl
-      if (!url) throw new OutlookError('This message has no supported Outlook link.')
+      if (!url) throw new GoogleError('This message has no supported Gmail link.')
       await openExternal(url)
       return snapshot
     } catch (error) {
-      return { ...snapshot, error: error instanceof OutlookError ? error.message : 'Workbench could not open the message in Outlook.' }
+      return { ...snapshot, error: error instanceof GoogleError ? error.message : 'Workbench could not open the message in Gmail.' }
     }
   }
 
