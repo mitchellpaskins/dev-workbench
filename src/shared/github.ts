@@ -6,10 +6,10 @@ export const githubRepo = z.string().regex(new RegExp('^' + owner + '/' + reposi
   .refine((value) => !['.', '..'].includes(value.split('/')[1]))
 export const githubRef = z.strictObject({ repo: githubRepo, number: z.number().int().positive().max(2_147_483_647) })
 export type GitHubRef = z.infer<typeof githubRef>
-export const githubCategories = ['review', 'open', 'changes', 'failed', 'approved', 'merged'] as const
+export const githubCategories = ['review', 'open', 'changes', 'failed', 'approved'] as const
 export const githubLabels: Record<typeof githubCategories[number], string> = {
   review: 'Review requested', open: 'My open pull requests', changes: 'Changes requested',
-  failed: 'Failed checks', approved: 'Approved', merged: 'Recently merged'
+  failed: 'Failed checks', approved: 'Approved'
 }
 const githubCategory = z.enum(githubCategories)
 export const githubRepos = z.array(githubRepo).max(10)

@@ -6,7 +6,7 @@ const queryKey = ['google-inbox'] as const
 const received = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 export function GmailInbox() {
-  const [view, setView] = useState<'recent' | 'unread'>('recent')
+  const [view, setView] = useState<'recent' | 'unread'>('unread')
   const client = useQueryClient()
   const actions = useMutation({
     mutationFn: (request: GoogleInboxRequest) => window.workbench.googleInbox(request),
@@ -43,8 +43,8 @@ export function GmailInbox() {
     {account && <>
       <p className="muted service-account">{account.address}</p>
       <div className="button-group" aria-label="Inbox filter">
-        <button type="button" className="action" aria-pressed={view === 'recent'} onClick={() => setView('recent')}>Recent</button>
         <button type="button" className="action" aria-pressed={view === 'unread'} onClick={() => setView('unread')}>Unread</button>
+        <button type="button" className="action" aria-pressed={view === 'recent'} onClick={() => setView('recent')}>Recent</button>
       </div>
       {inbox?.updatedAt && error && <p className="muted">Last synced {received.format(new Date(inbox.updatedAt))}.</p>}
       {messages.length === 0 && !error && <p className="muted">{view === 'unread' ? 'No unread messages.' : 'No recent messages.'}</p>}

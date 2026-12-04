@@ -37,12 +37,16 @@ test('previews Gmail messages as text and moves a confirmed update between inbox
       })
     })
     await page.getByRole('button', { name: 'Mission Control', exact: true }).click()
-    const inbox = page.getByRole('region', { name: 'Inbox' })
-    if (process.platform === 'darwin') await inbox.getByLabel('Inbox data source').selectOption('google')
+    const inbox = page.getByRole('complementary', { name: 'Mission Control' }).getByRole('region', { name: 'Inbox' })
+    if (process.platform === 'darwin') {
+      await page.getByRole('navigation').getByRole('button', { name: 'Settings', exact: true }).click()
+      await page.getByLabel('Inbox data source').selectOption('google')
+      await expect(inbox.getByLabel('Inbox data source')).toHaveCount(0)
+    }
     await inbox.getByRole('button', { name: 'Connect Gmail' }).click()
     await expect(inbox.getByText('test@example.test')).toBeVisible()
     const unread = inbox.getByRole('button', { name: 'Unread', exact: true })
-    await unread.click()
+    await expect(unread).toHaveAttribute('aria-pressed', 'true')
     await inbox.getByText('Planning note', { exact: true }).click()
     await expect(inbox.getByText('<img src="https://example.test/tracker"> Planning details')).toBeVisible()
     await expect(inbox.locator('img')).toHaveCount(0)
@@ -56,7 +60,7 @@ test('previews Gmail messages as text and moves a confirmed update between inbox
     await inbox.getByRole('button', { name: 'Disconnect Gmail' }).click()
     await expect(inbox.getByRole('button', { name: 'Connect Gmail' })).toBeVisible()
     await expect(inbox.getByText('Planning note', { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Calendar', exact: true })).toBeVisible()
   } finally {
     await app?.close()
     await rm(profile, { recursive: true, force: true })

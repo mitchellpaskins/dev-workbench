@@ -27,7 +27,7 @@ The shared shell uses a navigation rail, contextual list and optional Mission Co
 
 Live chat tabs use the Codex provider and the normalised local thread ID as their route key. Work Item context changes the available related chats and handoff metadata. The App Server continues to own execution, queue and approvals. Hidden chat tabs retain local UI state and stop reading transcript revisions, so they can receive unread activity while another tab is visible. The shell polls lightweight runtime status separately.
 
-Mission Control reuses the shell’s overview, live status and saved-activity queries. Widgets supply their own retry controls and retain cached rows on feed failures. Migration 13 stores widget order, visibility, collapse and event acknowledgements per product. Local acknowledgement changes only the alert view. Provider actions use their original chat or task controls. Live and saved terminal signals share a key derived from the scoped chat and turn ID. Request and queue signals have independent identities and disappear when their source clears. The existing saved-watch notifier remains the source for opt-in native banners.
+Mission Control reuses the shell’s overview, live status and saved-activity queries. Widgets supply their own retry controls and retain cached rows on feed failures. Migration 13 stores widget order, visibility, collapse and event acknowledgements per product. Settings owns widget customization and office source selection. Calendar providers share a timeline for the current local day. Local acknowledgement changes only the alert view. Provider actions use their original chat or task controls. Live and saved terminal signals share a key derived from the scoped chat and turn ID. Request and queue signals have independent identities and disappear when their source clears. The existing saved-watch notifier remains the source for opt-in native banners.
 
 ## Ownership and storage
 
@@ -63,7 +63,7 @@ Main pages through the primary calendar, validates links and returns only the ev
 
 ## GitHub boundaries
 
-Workbench main reads the active GitHub CLI credential after the user enables the feed. It sends credentials to GitHub.com’s API and exposes bounded, provider-validated PR summaries through typed IPC. Opening a pull request constructs a GitHub URL from a validated repository and PR number. Account or repository changes clear prior activity. The shell shares the feed across Mission Control, review alerts and matching contextual PR links.
+Workbench main reads the active GitHub CLI credential after the user enables the feed in Settings. It sends credentials to GitHub.com’s API and exposes bounded, provider-validated PR summaries through typed IPC. The feed keeps open pull requests in active repositories. Opening a pull request constructs a GitHub URL from a validated repository and PR number. Account or repository changes clear prior activity. The shell shares the feed across Mission Control, review alerts and matching contextual PR links.
 
 ## General chat providers
 

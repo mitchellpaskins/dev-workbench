@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { OfficeWidget } from './MacOffice'
+import { OfficeWidget, type useOfficeSources } from './MacOffice'
 import { GitHubActivity, type useGitHub } from './GitHubActivity'
 import type { WidgetId, WidgetSettings } from '../../../shared/mission'
 import type { ChatTarget } from '../../navigation'
@@ -12,17 +12,54 @@ const widgetNames: Record<WidgetId, string> = {
 type FeedState = { loading: boolean; error: boolean; refresh: () => void }
 type Navigate = (target: AttentionTarget) => void
 
-export function MissionControl({ widgets, entries, running, deadlines, connections, sources, hasAsana, hasGoogle, hasMacOffice, github, pending, error,
+export function WidgetCustomization({ widgets, available, pending, error, change }: {
+  widgets: WidgetSettings
+  available: WidgetId[]
+  pending: boolean
+  error: string | null
+  change: (widgets: WidgetSettings) => void
+}) {
+  const shown = widgets.filter(({ id }) => available.includes(id))
+
+  function move(from: WidgetId, to: WidgetId) {
+    const first = widgets.findIndex(({ id }) => id === from)
+    const second = widgets.findIndex(({ id }) => id === to)
+    const next = [...widgets]
+    next[first] = widgets[second]
+    next[second] = widgets[first]
+    change(next)
+  }
+
+  return <section className="settings-section" aria-labelledby="widget-settings-heading">
+    <h2 id="widget-settings-heading">Customize widgets</h2>
+    {error && <p className="error-text" role="alert">{error}</p>}
+    <ul className="mission-settings" aria-label="Widget settings">
+      {shown.map(({ id, enabled }, index) => <li key={id}>
+        <label><input type="checkbox" checked={enabled} disabled={pending} onChange={(event) =>
+          change(widgets.map((widget) => widget.id === id ? { ...widget, enabled: event.target.checked } : widget))} />{widgetNames[id]}</label>
+        <div className="button-group">
+          <button type="button" className="icon-action" aria-label={'Move ' + widgetNames[id] + ' up'}
+            disabled={pending || !index} onClick={() => move(id, shown[index - 1].id)}>↑</button>
+          <button type="button" className="icon-action" aria-label={'Move ' + widgetNames[id] + ' down'}
+            disabled={pending || index === shown.length - 1} onClick={() => move(id, shown[index + 1].id)}>↓</button>
+        </div>
+      </li>)}
+    </ul>
+  </section>
+}
+
+export function MissionControl({ widgets, available, entries, running, deadlines, connections, sources, hasAsana, hasMacOffice, officeSources, github, pending, error,
   change, openAttention, openTarget, close }: {
   widgets: WidgetSettings
+  available: WidgetId[]
   entries: AttentionEntry[]
   running: ChatTarget[]
   deadlines: Deadline[]
   connections: { name: string; status?: { state: string; detail: string } }[]
   sources: { attention: FeedState; live: FeedState; overview: FeedState }
   hasAsana: boolean
-  hasGoogle: boolean
   hasMacOffice: boolean
+  officeSources: ReturnType<typeof useOfficeSources>
   github: ReturnType<typeof useGitHub> | null
   pending: boolean
   error: string | null
@@ -31,32 +68,16 @@ export function MissionControl({ widgets, entries, running, deadlines, connectio
   openTarget: Navigate
   close: () => void
 }) {
-  const [customizing, setCustomizing] = useState(false)
-  const allowed = (id: WidgetId) => (id !== 'deadlines' || hasAsana) && (!['calendar', 'inbox'].includes(id) || hasGoogle) && (id !== 'github' || github !== null)
-  const shown = widgets.filter(({ id }) => allowed(id))
+  const shown = widgets.filter(({ id, enabled }) => enabled && available.includes(id))
   const asanaState = connections.find(({ name }) => name === 'Asana')?.status?.state
 
-  function update(id: WidgetId, patch: Partial<WidgetSettings[number]>) {
-    change(widgets.map((widget) => widget.id === id ? { ...widget, ...patch } : widget))
-  }
-
-  function move(from: WidgetId, to: WidgetId) {
-    const next = [...widgets]
-    const first = next.findIndex(({ id }) => id === from)
-    const second = next.findIndex(({ id }) => id === to)
-    const item = next[first]
-    next[first] = next[second]
-    next[second] = item
-    change(next)
-  }
-
   const bodies: Record<WidgetId, ReactNode> = {
-    calendar: <OfficeWidget service="calendar" macAvailable={hasMacOffice} />,
-    inbox: <OfficeWidget service="mail" macAvailable={hasMacOffice} />,
+    calendar: <OfficeWidget service="calendar" source={hasMacOffice ? officeSources.calendar[0] : 'google'} />,
+    inbox: <OfficeWidget service="mail" source={hasMacOffice ? officeSources.mail[0] : 'google'} />,
     github: github && <GitHubActivity source={github} />,
     attention: <><FeedNotice feed={sources.attention} cached={entries.some(({ source }) => source !== 'asana')} label="chat activity" />
       {hasAsana && sources.overview.error && <FeedNotice feed={sources.overview} cached={deadlines.length > 0} label="Asana deadlines" />}
-      {entries.length ? <ul className="mission-rows">{entries.slice(0, 5).map((entry) => <li key={entry.key}>
+      {entries.length ? <ul className="mission-rows mission-attention-rows">{entries.slice(0, 5).map((entry) => <li key={entry.key}>
         <button className="work-row" type="button" onClick={() => openTarget(entry.target)}>
           <span>{entry.title}</span><small>{entry.reason}</small>
         </button>
@@ -89,25 +110,10 @@ export function MissionControl({ widgets, entries, running, deadlines, connectio
     <header><h2>Mission Control</h2>
       <button type="button" className="icon-action" aria-label="Close Mission Control" onClick={close}>×</button>
     </header>
-    <div className="mission-toolbar">
-      <button type="button" className="action" aria-expanded={customizing} onClick={() => setCustomizing((value) => !value)}>Customize widgets</button>
-    </div>
     {error && <p className="mission-feedback error-text" role="alert">{error}</p>}
-    {customizing && <ul className="mission-settings" aria-label="Widget settings">
-      {shown.map(({ id, enabled }, index) => <li key={id}>
-        <label><input type="checkbox" checked={enabled} disabled={pending}
-          onChange={(event) => update(id, { enabled: event.target.checked })} />{widgetNames[id]}</label>
-        <div className="button-group">
-          <button type="button" className="icon-action" aria-label={'Move ' + widgetNames[id] + ' up'}
-            disabled={pending || !index} onClick={() => move(id, shown[index - 1].id)}>↑</button>
-          <button type="button" className="icon-action" aria-label={'Move ' + widgetNames[id] + ' down'}
-            disabled={pending || index === shown.length - 1} onClick={() => move(id, shown[index + 1].id)}>↓</button>
-        </div>
-      </li>)}
-    </ul>}
-    {shown.filter(({ enabled }) => enabled).map(({ id, collapsed }) => <section key={id} className="mission-section" aria-label={widgetNames[id]}>
+    {shown.map(({ id, collapsed }) => <section key={id} className="mission-section" aria-label={widgetNames[id]}>
       <h3><button type="button" className="mission-widget-heading" aria-expanded={!collapsed} disabled={pending}
-        onClick={() => update(id, { collapsed: !collapsed })}>
+        onClick={() => change(widgets.map((widget) => widget.id === id ? { ...widget, collapsed: !collapsed } : widget))}>
         <span aria-hidden="true">{collapsed ? '›' : '⌄'}</span> {widgetNames[id]}
       </button></h3>
       {!collapsed && <div className="mission-widget-body">{bodies[id]}</div>}

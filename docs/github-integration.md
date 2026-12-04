@@ -1,12 +1,12 @@
 # GitHub activity
 
-Workbench can show your open pull requests, requested reviews, changes requested, failed head checks, approvals, and your pull requests merged within the past week. A pull request appears once even if it matches several activity filters. Review requests also appear in **Needs Attention** and can be acknowledged locally.
+Workbench shows open pull requests and highlights requested reviews, changes requested, failed head checks, and approvals. It automatically skips archived repositories. A pull request appears once even if it matches several activity filters. Review requests also appear in **Needs Attention** and can be acknowledged locally.
 
 ## Connect GitHub
 
 1. Install GitHub CLI and sign in with `gh auth login --hostname github.com`. Choose the account that can access your repositories.
-2. In **Workbench → Mission Control → GitHub activity**, enter up to 10 repositories as `owner/name`, or leave the field blank to search across the signed-in account’s accessible repositories.
-3. Select **Enable GitHub activity**. Use the activity filter to focus on one category, and open a pull request to review it on GitHub.
+2. In **Workbench → Settings → GitHub activity**, enter up to 10 repositories as `owner/name`, or leave the field blank to search across the signed-in account’s accessible repositories.
+3. Select **Enable GitHub activity**. Use the filter in Mission Control to focus on one category, and open a pull request to review it on GitHub.
 
 Workbench reads the GitHub CLI credential only after you enable the feed. The credential stays in the main process for the API requests. GitHub CLI owns authentication storage. If a packaged app cannot find the CLI, launch it from an environment where `gh` is on the path or set `WORKBENCH_GH_BIN` to the CLI’s absolute path. [GitHub CLI authentication](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli)
 

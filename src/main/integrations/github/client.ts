@@ -26,14 +26,13 @@ export async function githubToken() {
 }
 
 const graphQuery = `
-query WorkbenchPullRequests($mine: String!, $review: String!, $merged: String!) {
+query WorkbenchPullRequests($mine: String!, $review: String!) {
   mine: search(query: $mine, type: ISSUE, first: 20) { issueCount nodes { ...WorkbenchPull } }
   review: search(query: $review, type: ISSUE, first: 20) { issueCount nodes { ...WorkbenchPull } }
-  merged: search(query: $merged, type: ISSUE, first: 20) { issueCount nodes { ...WorkbenchPull } }
 }
 fragment WorkbenchPull on PullRequest {
   number title updatedAt isDraft state reviewDecision
-  repository { nameWithOwner }
+  repository { nameWithOwner isArchived }
   reviewRequests(first: 25) { nodes { id requestedReviewer { ... on User { login } } } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
 }`
@@ -42,7 +41,7 @@ const ghAccount = z.object({ id: z.number().int().positive(), login: z.string().
 const pull = z.object({
   number: z.number().int().positive(), title: z.string(), updatedAt: ghDate, isDraft: z.boolean(),
   state: z.enum(['OPEN', 'CLOSED', 'MERGED']), reviewDecision: z.string().nullish(),
-  repository: z.object({ nameWithOwner: z.string() }),
+  repository: z.object({ nameWithOwner: z.string(), isArchived: z.boolean() }),
   reviewRequests: z.object({ nodes: z.array(z.object({
     id: z.string().max(500), requestedReviewer: z.object({ login: z.string().optional() }).nullish()
   }).nullable()).nullable() }).nullish(),
@@ -51,7 +50,7 @@ const pull = z.object({
   }).nullable()).nullable() }).nullish()
 })
 const search = z.object({ issueCount: z.number().int().nonnegative(), nodes: z.array(pull.nullable()) })
-const data = z.object({ mine: search.nullish(), review: search.nullish(), merged: search.nullish() })
+const data = z.object({ mine: search.nullish(), review: search.nullish() })
 const reply = z.object({ data: data.nullish(), errors: z.array(z.unknown()).optional() })
 
 async function githubApi(request: typeof fetch, token: string, endpoint: 'user' | 'graphql', body?: string) {
@@ -71,13 +70,11 @@ export async function githubAccount(request: typeof fetch, token: string) {
   return { id: String(account.id), login: account.login }
 }
 
-export async function githubActivity(request: typeof fetch, token: string, login: string, repos: string[], now: Date) {
+export async function githubActivity(request: typeof fetch, token: string, login: string, repos: string[]) {
   const scope = repos.map((repo) => 'repo:' + repo).join(' ')
-  const cutoff = new Date(now.getTime() - 7 * 86_400_000).toISOString().slice(0, 10)
   const body = JSON.stringify({ query: graphQuery, variables: {
-    mine: ['is:pr is:open', 'author:' + login, scope, 'sort:updated-desc'].join(' '),
-    review: ['is:pr is:open', 'review-requested:' + login, scope, 'sort:updated-desc'].join(' '),
-    merged: ['is:pr is:merged', 'author:' + login, 'merged:>=' + cutoff, scope, 'sort:updated-desc'].join(' ')
+    mine: ['is:pr is:open archived:false', 'author:' + login, scope, 'sort:updated-desc'].join(' '),
+    review: ['is:pr is:open archived:false', 'review-requested:' + login, scope, 'sort:updated-desc'].join(' ')
   } })
   const parsed = reply.parse(await githubApi(request, token, 'graphql', body))
   if (!parsed.data || !Object.values(parsed.data).some(Boolean)) {
@@ -86,14 +83,13 @@ export async function githubActivity(request: typeof fetch, token: string, login
   const selected = new Set(repos.map((repo) => repo.toLowerCase()))
   const rows = new Map<string, GitHubRow>()
   let partial = Boolean(parsed.errors?.length)
-  for (const group of ['mine', 'review', 'merged'] as const) {
+  for (const group of ['mine', 'review'] as const) {
     const results = parsed.data[group]
     if (!results || results.issueCount > results.nodes.length || results.nodes.some((node) => node === null)) partial = true
     for (const node of results?.nodes ?? []) {
-      if (!node) continue
+      if (!node || node.state !== 'OPEN' || node.repository.isArchived) continue
       const ref = githubRef.safeParse({ repo: node.repository.nameWithOwner, number: node.number })
       if (!ref.success || (selected.size && !selected.has(ref.data.repo.toLowerCase()))) continue
-      if (group === 'merged' ? node.state !== 'MERGED' : node.state !== 'OPEN') continue
       const key = githubRefKey(ref.data)
       const row: GitHubRow = rows.get(key) ?? {
         ref: ref.data, title: node.title.trim().slice(0, 500) || '(No title)',

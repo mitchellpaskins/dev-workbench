@@ -1,14 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { calendarDay } from '../../../shared/google-calendar'
 import type { MacOfficeAction, MacOfficeReply } from '../../../shared/mac-office'
 import { GmailInbox } from './GmailInbox'
 import { GoogleCalendar } from './GoogleCalendar'
+import { DayTimeline } from './DayTimeline'
 
 type Service = MacOfficeAction['service']
-const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 const dateAndTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 
 function useSource(service: Service) {
   const key = 'office-source-' + service
@@ -19,20 +17,29 @@ function useSource(service: Service) {
   }] as const
 }
 
-export function OfficeWidget({ service, macAvailable }: { service: Service; macAvailable: boolean }) {
-  const [source, setSource] = useSource(service)
-  const google = service === 'mail' ? <GmailInbox /> : <GoogleCalendar />
-  if (!macAvailable) return google
-  return <>
-    <label className="github-filter">Data source
-      <select aria-label={service === 'mail' ? 'Inbox data source' : 'Calendar data source'} value={source}
-        onChange={(event) => setSource(event.target.value === 'google' ? 'google' : 'apple')}>
-        <option value="apple">{service === 'mail' ? 'Apple Mail' : 'Apple Calendar'}</option>
-        <option value="google">{service === 'mail' ? 'Gmail API' : 'Google Calendar API'}</option>
-      </select>
-    </label>
-    {source === 'apple' ? <AppleOffice service={service} /> : google}
-  </>
+export function useOfficeSources() {
+  return { mail: useSource('mail'), calendar: useSource('calendar') }
+}
+
+export function OfficeSourceSettings({ sources }: { sources: ReturnType<typeof useOfficeSources> }) {
+  return <section className="settings-section" aria-labelledby="office-sources-heading">
+    <h2 id="office-sources-heading">Mail and calendar</h2>
+    {(['mail', 'calendar'] as const).map((service) => {
+      const [source, setSource] = sources[service]
+      const mail = service === 'mail'
+      return <label key={service}>{mail ? 'Inbox data source' : 'Calendar data source'}
+        <select value={source} onChange={(event) => setSource(event.target.value === 'google' ? 'google' : 'apple')}>
+          <option value="apple">{mail ? 'Apple Mail' : 'Apple Calendar'}</option>
+          <option value="google">{mail ? 'Gmail' : 'Google Calendar'}</option>
+        </select>
+      </label>
+    })}
+  </section>
+}
+
+export function OfficeWidget({ service, source }: { service: Service; source: 'apple' | 'google' }) {
+  if (source === 'apple') return <AppleOffice service={service} />
+  return service === 'mail' ? <GmailInbox /> : <GoogleCalendar />
 }
 
 function AppleOffice({ service }: { service: Service }) {
@@ -105,43 +112,24 @@ type Actions<T extends Service> = {
 }
 
 function AppleAgenda({ snapshot, busy, act }: Actions<'calendar'>) {
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 5000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const day = calendarDay(new Date(now))
-  const events = (snapshot.dayStart === day.start ? snapshot.events : []).filter((event) =>
-    event.startsAt < day.end || event.awaitingResponse)
-  const next = events.find((event) => !event.allDay && event.startsAt < day.end && Date.parse(event.startsAt) > now)
-  return <>
-    {next && <p className="service-next"><strong>Next today</strong> {next.title} · {clock.format(new Date(next.startsAt))}
-      {' (in '}{Math.ceil((Date.parse(next.startsAt) - now) / 60_000)}{' min)'}</p>}
-    {!snapshot.error && snapshot.updatedAt && events.length === 0 && <p className="muted">No events today.</p>}
-    {events.length > 0 && <ul className="mission-rows service-events" aria-label="Apple Calendar agenda">
-      {events.map((event) => <li key={event.id}>
-        <strong>{event.title || '(No title)'}</strong>
-        <small className="muted">{[
-          event.startsAt >= day.end ? date.format(new Date(event.startsAt)) : '',
-          event.allDay ? 'All day' : clock.formatRange(new Date(event.startsAt), new Date(event.endsAt)),
-          event.awaitingResponse ? 'Respond in Apple Calendar' : ''
-        ].filter(Boolean).join(' · ')}</small>
-        {event.canJoin && snapshot.source && <button className="action" type="button" disabled={busy}
-          onClick={() => act({ action: 'join', service: 'calendar', id: event.id, sourceId: snapshot.source!.id })}>Join meeting</button>}
-      </li>)}
-    </ul>}
-  </>
+  const sourceId = snapshot.source?.id
+  return <DayTimeline dayStart={snapshot.dayStart} events={snapshot.events} label="Apple Calendar agenda"
+    ready={Boolean(!snapshot.error && snapshot.updatedAt)} details={(event) => <>
+      {event.awaitingResponse && <small className="muted">Respond in Apple Calendar</small>}
+      {event.canJoin && sourceId && <button className="action" type="button" disabled={busy}
+        onClick={() => act({ action: 'join', service: 'calendar', id: event.id, sourceId })}>Join meeting</button>}
+    </>} />
 }
 
 function AppleInbox({ snapshot, busy, act }: Actions<'mail'>) {
-  const [unread, setUnread] = useState(false)
+  const [unread, setUnread] = useState(true)
   const rows = unread ? snapshot.unread : snapshot.recent
   const sourceId = snapshot.source?.id
   if (!sourceId) return null
   return <>
     <div className="button-group" aria-label="Apple Mail filter">
-      <button type="button" className="action" aria-pressed={!unread} onClick={() => setUnread(false)}>Recent</button>
       <button type="button" className="action" aria-pressed={unread} onClick={() => setUnread(true)}>Unread</button>
+      <button type="button" className="action" aria-pressed={!unread} onClick={() => setUnread(false)}>Recent</button>
     </div>
     {!snapshot.error && snapshot.updatedAt && rows.length === 0 && <p className="muted">{unread ? 'No unread messages.' : 'No recent messages.'}</p>}
     {rows.length > 0 && <ul className="mission-rows service-messages" aria-label={unread ? 'Unread Apple Mail messages' : 'Recent Apple Mail messages'}>

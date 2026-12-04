@@ -40,7 +40,7 @@ Use **Settings → Workspace backup** to export a transferable workspace file or
 
 ## Mission Control and Needs Attention
 
-Open **Mission Control → Customize widgets** to show, hide and reorder widgets. Select a widget heading to collapse or expand it. Running chats, outstanding alerts and service connections are available in both apps. Workbench also shows overdue Asana work and deadlines in the next seven days. Each app saves its own layout.
+Open **Settings → Customize widgets** to show, hide and reorder widgets. Select a widget heading in Mission Control to collapse or expand it. Running chats, outstanding alerts and service connections are available in both apps. Workbench also shows overdue Asana work and deadlines in the next seven days. Each app saves its own layout.
 
 Open **Needs Attention** for Codex approvals and questions, queued follow-ups that need review, failures, unread replies and Asana deadlines that are due today or overdue. **Acknowledge** moves an alert to the Acknowledged filter. The original approval, question or task stays available for you to act on. **Restore alert** brings it back while the source is still current.
 
@@ -96,6 +96,8 @@ Under **Work Items → Codex conversations**, choose **New Codex chat** to start
 
 In the composer, choose a **Model** and **Reasoning effort** from the options offered by the chat’s server. Changes take effect when you send a new turn and become that chat’s defaults. Use **Attach images…** for PNG, JPEG or WebP, up to eight images totalling 20 MB. **Reference files…** inserts workspace-relative paths into your draft for Codex to read as needed. Drafts and attachments stay with their chat when you switch chats during the Workbench session.
 
+A new chat from an Asana-linked work item starts with that task or subtask’s ID in the editable draft. For custom Codex skills, add a `SKILL.md` under `~/.agents/skills/<skill-name>/` for your user or `.agents/skills/<skill-name>/` in the chat’s repository. [Codex skills setup](https://learn.chatgpt.com/docs/build-skills)
+
 While a turn is running, **Queue for next turn** holds one follow-up for that chat, including any attached images. Workbench sends it after the current turn succeeds, even if you have switched to another chat. You can edit the queued text or remove the message before it sends. Editing holds the message until you save or discard the edits. A failed or stopped turn pauses the queue for review. **Send queued message** sends a paused follow-up once the chat is idle. Queues are kept in memory for the current Workbench App Server session.
 
 Live transcripts render Markdown and give fenced code blocks a **Copy code** button. Use **Find in chat** or **⌘F** to search loaded messages and tool output. **Load earlier turns** adds those turns to the search. Workspace references such as `src/main/index.ts:20` open a read-only preview at that line. Previews support UTF-8 text files up to 2 MiB inside the chat’s working directory.
@@ -120,7 +122,7 @@ Use **Choose a prompt** on a linked chat, select a saved template, then click **
 
 ## GitHub activity
 
-Connect the account signed in to GitHub CLI to see pull requests and review requests in Mission Control. [GitHub setup](docs/github-integration.md)
+Enable GitHub activity in Settings to see open pull requests and review requests in Mission Control. Archived repositories are skipped automatically. [GitHub setup](docs/github-integration.md)
 
 ## Apple Mail and Calendar on a Mac
 
@@ -128,7 +130,7 @@ In Mission Control, use the accounts already synced to Apple Mail and Apple Cale
 
 ## Gmail and Google Calendar
 
-Connect your Google account in Mission Control to see upcoming events, respond to invitations, and preview recent or unread Gmail messages. [Google setup and verification](docs/google-integration.md)
+Connect your Google account in Mission Control to see today’s timeline, respond to today’s invitations, and preview unread Gmail messages. Switch to Recent to include read messages. On Mac, choose your inbox and calendar data sources in Settings. [Google setup and verification](docs/google-integration.md)
 
 ## Connect Asana
 

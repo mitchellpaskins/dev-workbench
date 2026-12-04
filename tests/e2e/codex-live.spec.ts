@@ -12,6 +12,7 @@ test('switches between two linked live chats and responds to the right approval'
   const secondId = '0196893b-d991-741e-96bf-a95291bb9d79'
   const item = {
     ...demoWorkItems[1],
+    asana: { scope: '1000', id: '1002' },
     repository: null,
     conversations: [{ scope: 'local', id: threadId, role: 'review' as const }]
   }
@@ -124,11 +125,14 @@ test('switches between two linked live chats and responds to the right approval'
     const chat = page.getByRole('region', { name: 'Live Codex chat' })
     await chat.getByRole('combobox', { name: 'Model', exact: true }).selectOption('codex-fixture')
     await chat.getByRole('combobox', { name: 'Reasoning effort', exact: true }).selectOption('high')
-    await chat.getByLabel('Message Codex').fill('Start the implementation.')
+    const composer = chat.getByLabel('Message Codex')
+    await expect(composer).toHaveValue('Asana task ID: 1002\n\n')
+    await composer.fill((await composer.inputValue()) + 'Start the implementation.')
     await chat.getByRole('button', { name: 'Send message' }).click()
     await expect(chat.getByText('Streamed reply from ' + secondId)).toBeVisible()
     await expect(chat.getByText('echo fixture')).toBeVisible()
     await chat.getByRole('combobox', { name: 'Chat', exact: true }).selectOption(threadId)
+    await expect(composer).toHaveValue('')
     await chat.getByLabel('Message Codex').fill('Review the ticket.')
     await chat.getByRole('button', { name: 'Send message' }).click()
     await expect(chat.getByText('Streamed reply from ' + threadId)).toBeVisible()
@@ -177,7 +181,7 @@ test('switches between two linked live chats and responds to the right approval'
       .filter(({ action }) => ['create', 'send', 'approve', 'queue', 'edit-queue-start', 'edit-queued', 'cancel-queued'].includes(action)))
     expect(mutations).toEqual([
       { action: 'create', work: { id: item.id, updatedAt: item.updatedAt } },
-      { action: 'send', id: secondId, text: 'Start the implementation.', model: 'codex-fixture', effort: 'high' },
+      { action: 'send', id: secondId, text: 'Asana task ID: 1002\n\nStart the implementation.', model: 'codex-fixture', effort: 'high' },
       { action: 'send', id: threadId, text: 'Review the ticket.' },
       { action: 'queue', id: threadId, turnId: 'active-turn', text: 'Afterward, write a summary.' },
       { action: 'edit-queue-start', id: threadId, queueId: '0196893b-d991-741e-96bf-a95291bb9d80' },

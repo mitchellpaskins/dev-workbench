@@ -46,6 +46,8 @@ The disposable probe used two independent clients on the same loopback App Serve
 
 **Ingest** is a separate Work item action for an Asana ticket with no linked chats. Workbench requests a persistent chat with `thread/start`, saves its returned ID under the work item, and sends the intake prompt via `turn/start`. An optimistic version check and an atomic ticket-level guard protect the link. An ambiguous initial turn leaves the chat linked. The disposable probe verified the prompt and reply on the exact returned chat ID.
 
+When a live chat is created from an Asana-linked work item, Workbench starts the editable draft with the saved task ID. For a linked subtask, the draft uses the subtask’s own ID. This also applies to worktree chats. The draft is submitted when the user sends it.
+
 ## Live chat on the configured App Server
 
 Workbench holds a shared connection open after creating or resuming a chat. It reads paginated turns from Codex, merges live item updates by turn and item ID, and routes server requests by chat and request ID. Command and file-change approvals use the options the server provides. User questions are answered through their request IDs. Unsupported request types need another client or workflow. A transport failure clears the old pending requests and reconnects. Replay of a pending approval after a disconnect is still unverified.

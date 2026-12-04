@@ -1,6 +1,7 @@
 import { chatProviders } from '../../../shared/ai-chat'
 import { useCallback, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { asanaRef } from '../../../shared/asana'
 import { maxLiveImages, type CodexLiveAction, type CodexLiveReply, type LiveChat, type LiveImage, type LivePrompt, type QueuedMessage } from '../../../shared/codex-live'
 import { localCodexThreadId } from '../../../shared/codex-tracking'
 import type { WorkItem } from '../../../shared/domain'
@@ -83,6 +84,10 @@ export function LiveChatButton({ id, title, work, onUpdated, onCreated, targets,
         setConfiguring(false)
         if (reply.item) onUpdated?.(reply.item)
         const projectLinked = onCreated ? await onCreated(reply.id).catch(() => false) : true
+        const task = asanaRef.safeParse(reply.item?.asana)
+        if (task.success && !drafts.has(reply.id)) {
+          drafts.set(reply.id, { ...emptyDraft, text: `Asana task ID: ${task.data.id}\n\n` })
+        }
         openChat({ id: reply.id, title: 'New Codex chat' }, {
           workId: reply.item?.id, targets, linkConflict: Boolean(reply.linkConflict), projectLinkConflict: !projectLinked
         })

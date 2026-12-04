@@ -255,6 +255,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       await chooser.getByRole('combobox', { name: 'Base branch' }).selectOption('refs/heads/fixture-base')
       await chooser.getByRole('button', { name: 'Create worktree chat' }).click()
       await expect(chat.getByText('Isolated worktree', { exact: true })).toBeVisible()
+      await expect(chat.getByLabel('Message Codex')).toHaveValue('Asana task ID: ticket-1\n\n')
       const links = await page.evaluate(async (id) => (await window.workbench.overview()).workItems
         .find((item) => item.id === id)?.conversations ?? [], workId)
       const id = links.at(-1)!.id
@@ -287,6 +288,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     await standalone.getByRole('combobox', { name: 'Base branch' }).selectOption('refs/heads/fixture-base')
     await standalone.getByRole('button', { name: 'Create worktree chat' }).click()
     await expect(chat.getByText('Isolated worktree', { exact: true })).toBeVisible()
+    await expect(chat.getByLabel('Message Codex')).toHaveValue('')
 
     const firstPid = Number(await readFile(join(ownedHome, 'fixture-pid'), 'utf8'))
     await application!.close()

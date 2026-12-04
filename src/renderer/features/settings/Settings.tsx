@@ -1,15 +1,16 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { CodexServerSettings, type useCodexServer } from './CodexServer'
 import { defaultPreferences, preferences, type Preferences } from '../../../shared/domain'
 import { WorkspaceBackup } from './WorkspaceBackup'
 import { useProduct } from '../../product'
 
-export function Settings({ current, codexServer, demo, pending, save }: {
+export function Settings({ current, codexServer, demo, pending, save, children }: {
   current: Preferences
   codexServer: ReturnType<typeof useCodexServer>
   demo: boolean
   pending: boolean
   save: (patch: Partial<Preferences>) => Promise<Preferences>
+  children: ReactNode
 }) {
   const [feedback, setFeedback] = useState('')
   const [theme, setTheme] = useState(current.theme)
@@ -69,6 +70,7 @@ export function Settings({ current, codexServer, demo, pending, save }: {
           missionWidth: defaultPreferences.missionWidth
         }, 'Panel widths reset.')}>Reset panel widths</button>
       </section>
+      {children}
       {!demo && product.workspaceBackup && <WorkspaceBackup />}
       {!demo && <CodexServerSettings {...codexServer} />}
       {!demo && <section className="settings-section" aria-labelledby="codex-settings-heading">

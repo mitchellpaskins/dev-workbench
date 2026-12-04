@@ -55,9 +55,26 @@ export function GitHubBadges({ row }: { row: GitHubRow }) {
     .filter(Boolean).join(' · ')}</small>
 }
 
+export function GitHubActivitySettings({ source }: { source: ReturnType<typeof useGitHub> }) {
+  const { feed, actions } = source
+  const snapshot = feed.data
+  const error = actions.error?.message || (feed.isError ? 'Could not load GitHub activity.' : snapshot?.error)
+  return <section className="settings-section" aria-labelledby="github-settings-heading">
+    <h2 id="github-settings-heading">GitHub activity</h2>
+    {!snapshot && !error && <p className="muted" role="status">Loading GitHub settings…</p>}
+    {error && <p className="error-text" role="status">{error}</p>}
+    {snapshot && <>
+      <p className="muted">{snapshot.account ? `Signed in as ${snapshot.account.login}.` : 'Uses the account signed in to GitHub CLI.'} Archived repositories are skipped automatically.</p>
+      <GitHubSettingsForm key={JSON.stringify(snapshot.settings)} settings={snapshot.settings} busy={actions.isPending}
+        save={(settings) => actions.mutate({ action: 'configure', settings })} />
+      {snapshot.settings.enabled && <button type="button" className="action" disabled={actions.isPending} onClick={() =>
+        actions.mutate({ action: 'configure', settings: { ...snapshot.settings, enabled: false } })}>Disable GitHub activity</button>}
+    </>}
+  </section>
+}
+
 export function GitHubActivity({ source }: { source: ReturnType<typeof useGitHub> }) {
   const [filter, setFilter] = useState<Filter>('all')
-  const [editing, setEditing] = useState(false)
   const { feed, actions } = source
   const snapshot = feed.data
   const rows = snapshot?.rows.filter((row) => filter === 'all' || row.categories.includes(filter)) ?? []
@@ -65,23 +82,12 @@ export function GitHubActivity({ source }: { source: ReturnType<typeof useGitHub
   return <>
     {!snapshot && !error && <p className="muted" role="status">Loading GitHub activity…</p>}
     {error && <p className="error-text" role="status">{error}</p>}
-    {snapshot && (!snapshot.settings.enabled || editing) && <>
-      {!snapshot.settings.enabled && <p className="muted">Use the account signed in to GitHub CLI.</p>}
-      <GitHubSettingsForm key={JSON.stringify(snapshot.settings)} settings={snapshot.settings} busy={actions.isPending} save={(settings) =>
-        actions.mutate({ action: 'configure', settings }, { onSuccess: () => setEditing(false) })} />
-    </>}
+    {snapshot && !snapshot.settings.enabled && <p className="muted">Enable GitHub activity in Settings.</p>}
     {snapshot?.settings.enabled && <>
       {snapshot.account && <p className="muted service-account">{snapshot.account.login}</p>}
       {snapshot.partial && <p className="muted" role="status">GitHub returned a limited set of results.</p>}
       {error && snapshot.syncedAt && <p className="muted">Showing the last successful GitHub refresh.</p>}
-      <div className="button-group">
-        <button type="button" className="action" disabled={actions.isPending} onClick={() => actions.mutate({ action: 'refresh' })}>Refresh GitHub</button>
-        <button type="button" className="action" aria-expanded={editing} onClick={() => setEditing((value) => !value)}>Edit repositories</button>
-        <button type="button" className="action" disabled={actions.isPending} onClick={() => {
-          setEditing(false)
-          actions.mutate({ action: 'configure', settings: { ...snapshot.settings, enabled: false } })
-        }}>Disable GitHub activity</button>
-      </div>
+      <button type="button" className="action" disabled={actions.isPending} onClick={() => actions.mutate({ action: 'refresh' })}>Refresh GitHub</button>
       <label className="github-filter">GitHub activity filter
         <select value={filter} onChange={(event) => setFilter(event.target.value as Filter)}>
           <option value="all">All activity</option>

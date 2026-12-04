@@ -63,7 +63,7 @@ export function githubService({ store, openExternal, getToken = githubToken, req
       const account = await githubAccount(request, token)
       if (account.id !== snapshot.account?.id) snapshot = empty(snapshot.settings)
       snapshot = { ...snapshot, account }
-      const activity = await githubActivity(request, token, account.login, snapshot.settings.repos, now())
+      const activity = await githubActivity(request, token, account.login, snapshot.settings.repos)
       snapshot = { ...snapshot, ...activity, syncedAt: now().toISOString(), error: null }
     } catch (error) {
       snapshot = { ...snapshot, error: error instanceof GitHubError ? error.message : 'Could not refresh GitHub activity. Try again shortly.' }

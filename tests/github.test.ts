@@ -6,7 +6,7 @@ import { attentionEntries } from '../src/renderer/features/mission/attention'
 const now = new Date('2026-12-04T10:00:00Z')
 const owned = {
   number: 11, title: 'Improve sync', updatedAt: now.toISOString(), isDraft: false, state: 'OPEN',
-  repository: { nameWithOwner: 'Example/Workbench' }, reviewDecision: 'CHANGES_REQUESTED',
+  repository: { nameWithOwner: 'Example/Workbench', isArchived: false }, reviewDecision: 'CHANGES_REQUESTED',
   reviewRequests: { nodes: [{ id: 'review-1', requestedReviewer: { login: 'developer' } }] },
   commits: { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] }
 }
@@ -32,14 +32,18 @@ it('enables GitHub explicitly, scopes search, merges categories and derives one 
       expect(query).toContain('statusCheckRollup')
       expect(variables.mine).toContain('author:developer repo:example/workbench')
       expect(variables.review).toContain('review-requested:developer')
-      expect(variables.merged).toContain('merged:>=2026-11-27')
+      expect(variables.mine).toContain('is:open archived:false')
+      expect(variables.review).toContain('is:open archived:false')
+      expect(variables).not.toHaveProperty('merged')
       if (fail) return Response.json({}, { status: 503 })
       return Response.json({ data: {
         mine: page([owned, { ...owned, number: 22, reviewDecision: 'APPROVED' }, {
-          ...owned, number: 33, repository: { nameWithOwner: 'Other/Hidden' }
-        }]),
-        review: page([{ ...owned, repository: { nameWithOwner: 'example/workbench' } }]),
-        merged: page([{ ...owned, number: 55, isDraft: false, state: 'MERGED' }])
+          ...owned, number: 33, repository: { nameWithOwner: 'Other/Hidden', isArchived: false }
+        }, { ...owned, number: 44, state: 'CLOSED' }, { ...owned, number: 55, state: 'MERGED' }]),
+        review: page([
+          { ...owned, repository: { nameWithOwner: 'example/workbench', isArchived: false } },
+          { ...owned, number: 66, repository: { ...owned.repository, isArchived: true } }
+        ])
       } })
     }
   })
@@ -52,8 +56,7 @@ it('enables GitHub explicitly, scopes search, merges categories and derives one 
   expect(calls).toBe(2)
   expect(githubSnapshot.parse(enabled)).toMatchObject({ account: { login: 'developer' }, rows: [
     { ref: { number: 11 }, categories: ['open', 'changes', 'failed', 'review'], reviewId: 'review-1' },
-    { ref: { number: 22 }, categories: ['open', 'approved', 'failed'] },
-    { ref: { number: 55 }, categories: ['merged'] }
+    { ref: { number: 22 }, categories: ['open', 'approved', 'failed'] }
   ] })
   const attention = attentionEntries({ live: [], saved: [], deadlines: [], archived: () => false,
     titleFor: () => '', github: enabled })

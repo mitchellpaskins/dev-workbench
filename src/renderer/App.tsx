@@ -26,12 +26,13 @@ import { ContextPaneSettings, ContextView, WorkspaceTabs } from './Workspace'
 import { activeKey, useNavigation, viewTitles, type ChatTarget, type View } from './navigation'
 import { Projects } from './features/projects/Projects'
 import { projectsKey, useProjects } from './features/projects/queries'
-import { defaultWidgets } from '../shared/mission'
+import { defaultWidgets, type WidgetSettings } from '../shared/mission'
 import { asanaDeadlines, attentionEntries, type AttentionTarget } from './features/mission/attention'
 import { useDeadlineWindow, useMission } from './features/mission/queries'
 import { GeneralChatList, GeneralChatWorkspace, useGeneralChats } from './features/ai/GeneralChat'
-import { useGitHub } from './features/mission/GitHubActivity'
-import { FeedNotice, MissionControl, NeedsAttention } from './features/mission/MissionControl'
+import { GitHubActivitySettings, useGitHub } from './features/mission/GitHubActivity'
+import { OfficeSourceSettings, useOfficeSources } from './features/mission/MacOffice'
+import { FeedNotice, MissionControl, NeedsAttention, WidgetCustomization } from './features/mission/MissionControl'
 import { CommandPalette, type PaletteEntry } from './features/mission/CommandPalette'
 
 const providers = [
@@ -125,7 +126,12 @@ export function App() {
   const generalChatEnabled = snapshot?.mode === 'local' && productId === 'workbench'
   const generalChats = useGeneralChats(generalChatEnabled).data ?? []
   const generalChatTitles = new Map(generalChats.map(({ id, title }) => [id, title]))
-  const github = useGitHub(Boolean(product.github && snapshot?.mode === 'local'))
+  const githubAvailable = product.github && snapshot?.mode === 'local'
+  const github = useGitHub(githubAvailable)
+  const officeSources = useOfficeSources()
+  const availableWidgets = defaultWidgets.map(({ id }) => id).filter((id) =>
+    (id !== 'deadlines' || product.asana) && ((id !== 'calendar' && id !== 'inbox') || product.google) &&
+    (id !== 'github' || githubAvailable))
   useEffect(() => { document.title = product.name }, [product.name])
   const refreshOverview = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: overviewKey })
@@ -233,6 +239,9 @@ export function App() {
   const acknowledged = new Set(mission.query.data?.acknowledged)
   const outstanding = attention.filter(({ key }) => !acknowledged.has(key))
   const missionError = mission.actions.error?.message ?? mission.query.error?.message ?? null
+  const widgets = mission.query.data?.widgets ?? defaultWidgets
+  const widgetsPending = mission.query.isPending || mission.actions.isPending
+  const changeWidgets = (next: WidgetSettings) => mission.actions.mutate({ action: 'configure', widgets: next })
   const codexFeed = {
     loading: Boolean((liveEnabled && live.isPending) || (trackingEnabled && tracking.isPending)),
     error: Boolean((liveEnabled && live.isError) || (trackingEnabled && (tracking.isError || trackedLinks.isError))),
@@ -403,7 +412,11 @@ export function App() {
     prompts: <PromptLibrary snapshot={snapshot} />,
     integrations: <Integrations snapshot={snapshot} />,
     settings: <Settings current={preferences} codexServer={codexServer} demo={snapshot.mode === 'demo'}
-      pending={preferenceMutation.isPending} save={preferenceMutation.mutateAsync} />
+      pending={preferenceMutation.isPending} save={preferenceMutation.mutateAsync}>
+      <WidgetCustomization widgets={widgets} available={availableWidgets} pending={widgetsPending} error={missionError} change={changeWidgets} />
+      {snapshot.macOffice && <OfficeSourceSettings sources={officeSources} />}
+      {githubAvailable && <GitHubActivitySettings source={github} />}
+    </Settings>
   } : undefined
   const waitingForOrganisation = ['work-items', 'asana', 'conversations', 'archive'].includes(view)
   const applyLayout = (patch: Partial<Preferences>) => preferenceMutation.mutate(patch)
@@ -520,12 +533,11 @@ export function App() {
           {dockMission && <Splitter preference="missionWidth" panelId="mission-control" label="Resize Mission Control"
             width={missionWidth} reverse pending={preferenceMutation.isPending}
             preview={(width) => previewWidth('missionWidth', width)} commit={(width) => commitWidth('missionWidth', width)} />}
-          <MissionControl widgets={mission.query.data?.widgets ?? defaultWidgets} entries={outstanding} running={running}
+          <MissionControl widgets={widgets} available={availableWidgets} entries={outstanding} running={running}
             deadlines={deadlines} connections={visibleProviders.map(({ key, name }) => ({ name, status: snapshot?.[key] }))}
-            sources={{ attention: codexFeed, live: liveFeed, overview: overviewFeed }} hasAsana={product.asana} hasGoogle={product.google} hasMacOffice={Boolean(snapshot?.macOffice)}
-            github={product.github && snapshot?.mode === 'local' ? github : null}
-            pending={mission.query.isPending || mission.actions.isPending} error={missionError}
-            change={(widgets) => mission.actions.mutate({ action: 'configure', widgets })}
+            sources={{ attention: codexFeed, live: liveFeed, overview: overviewFeed }} hasAsana={product.asana}
+            hasMacOffice={Boolean(snapshot?.macOffice)} officeSources={officeSources} github={githubAvailable ? github : null}
+            pending={widgetsPending} error={missionError} change={changeWidgets}
             openAttention={() => { if (!dockMission) applyLayout({ missionOpen: false }); show('attention') }}
             openTarget={(target) => { if (!dockMission) applyLayout({ missionOpen: false }); openTarget(target) }}
             close={() => applyLayout({ missionOpen: false })} />
