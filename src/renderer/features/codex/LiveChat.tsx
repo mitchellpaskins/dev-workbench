@@ -43,7 +43,7 @@ export function useLiveStatuses(enabled: boolean) {
   })
 }
 
-export function LiveChatButton({ id, title, work, onUpdated, onCreated, targets, chooseWorktree = false }: {
+export function LiveChatButton({ id, title, work, onUpdated, onCreated, targets, chooseWorktree = false, primary = false }: {
   id?: string
   title?: string
   work?: WorkItem
@@ -51,6 +51,7 @@ export function LiveChatButton({ id, title, work, onUpdated, onCreated, targets,
   onCreated?: (id: string) => Promise<boolean>
   targets?: ChatTarget[]
   chooseWorktree?: boolean
+  primary?: boolean
 }) {
   const openChat = useNavigation((state) => state.openChat)
   const [configuring, setConfiguring] = useState(false)
@@ -99,7 +100,7 @@ export function LiveChatButton({ id, title, work, onUpdated, onCreated, targets,
   }
 
   return <>
-    <button type="button" className="action" disabled={busy} onClick={begin}>
+    <button type="button" className={primary ? 'action primary' : 'action'} disabled={busy} onClick={begin}>
       {id ? 'Open live chat' : busy ? 'Creating…' : chooseWorktree ? 'New worktree chat…' : 'New Codex chat'}
     </button>
     {error && !configuring && <p className="error-text" role="alert">{error}</p>}

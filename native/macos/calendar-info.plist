@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>com.devworkbench.workbench.calendar-helper</string>
+  <key>CFBundleName</key><string>Workbench Calendar</string>
+  <key>CFBundleDisplayName</key><string>Workbench Calendar</string>
+  <key>CFBundleExecutable</key><string>WorkbenchCalendar</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>LSBackgroundOnly</key><true/>
+  <key>NSCalendarsFullAccessUsageDescription</key>
+  <string>Workbench reads events from the calendar you select to display your agenda.</string>
+</dict></plist>

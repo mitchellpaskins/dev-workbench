@@ -12,6 +12,7 @@ asana-token.bin
 outlook-token.bin*
 outlook-inbox-token.bin*
 github-activity.json*
+mac-office.json*
 *.workbench-backup
 workspace-generation.json*
 workspace-generations/

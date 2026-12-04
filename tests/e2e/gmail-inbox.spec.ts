@@ -37,7 +37,8 @@ test('previews Gmail messages as text and moves a confirmed update between inbox
       })
     })
     await page.getByRole('button', { name: 'Mission Control', exact: true }).click()
-    const inbox = page.getByRole('region', { name: 'Gmail inbox' })
+    const inbox = page.getByRole('region', { name: 'Inbox' })
+    if (process.platform === 'darwin') await inbox.getByLabel('Inbox data source').selectOption('google')
     await inbox.getByRole('button', { name: 'Connect Gmail' }).click()
     await expect(inbox.getByText('test@example.test')).toBeVisible()
     const unread = inbox.getByRole('button', { name: 'Unread', exact: true })
@@ -55,7 +56,7 @@ test('previews Gmail messages as text and moves a confirmed update between inbox
     await inbox.getByRole('button', { name: 'Disconnect Gmail' }).click()
     await expect(inbox.getByRole('button', { name: 'Connect Gmail' })).toBeVisible()
     await expect(inbox.getByText('Planning note', { exact: true })).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Google Calendar' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Calendar' })).toBeVisible()
   } finally {
     await app?.close()
     await rm(profile, { recursive: true, force: true })

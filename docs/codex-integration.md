@@ -73,3 +73,7 @@ npm run probe:codex
 ```
 
 Point `WORKBENCH_CODEX_BIN` at the bundled executable if `codex` is outside `PATH`. The probe uses a local fixture bound to `127.0.0.1` on an ephemeral port and prints only protocol observations. A successful run verifies title and Git metadata, paged history, completion, failure and interruption. It verifies the parsed saved outcome after each turn, plus recorded activity and text history after archiving the disposable session. It verifies two-client visibility on a disposable server. Visibility inside Desktop’s own server remains unverified.
+
+## Workbench startup
+
+**Chats → New Codex chat** brings first-run App Server setup into the chat workspace. Workbench tries available local launchers in order, including the ChatGPT-bundled launcher on Mac. An explicit binary override selects that executable. When a local launcher fails, Workbench reports what it can diagnose from startup and the handshake. Startup diagnostics are classified in main. The renderer receives a short message. [App Server startup](https://learn.chatgpt.com/docs/app-server)

@@ -95,7 +95,6 @@ export function CodexCatalogue({ snapshot, refresh, settings, onLinked, watches,
           </button>}
         </div>
         {snapshot.codex.capabilities.events === 'available' && <div className="button-group">
-          <LiveChatButton />
           <LiveChatButton chooseWorktree />
           <LiveChatLookup />
         </div>}

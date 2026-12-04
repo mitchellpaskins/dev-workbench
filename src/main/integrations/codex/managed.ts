@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import type { CodexServerAction, CodexServerStatus } from '../../../shared/codex-server.ts'
-import { connectOwnedAppServer } from './app-server.ts'
+import { AppServerStartupError, connectOwnedAppServer } from './app-server.ts'
 import { codexLive } from './live.ts'
 
 const accountResponse = z.object({
@@ -20,22 +20,25 @@ function browserSignInUrl(candidate: string) {
     !url.username && !url.password ? url.href : null
 }
 
-async function findCodexBinary(explicit?: string) {
-  const bundled = 'ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex'
+async function findCodexBinaries(explicit?: string) {
+  const bundled = 'ChatGPT.app/Contents/Resources/codex-cli'
   const searchPath = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)
   const candidates = explicit ? [explicit] : [
     ...searchPath.map((path) => join(path, process.platform === 'win32' ? 'codex.exe' : 'codex')),
     ...(process.platform === 'darwin' ? [
       '/opt/homebrew/bin/codex', '/usr/local/bin/codex',
-      join('/Applications', bundled), join(homedir(), 'Applications', bundled)
+      ...['/Applications', join(homedir(), 'Applications')].flatMap((directory) => [
+        join(directory, bundled, 'bin', 'codex'), join(directory, bundled, 'CodexCLI.app', 'Contents', 'MacOS', 'codex')
+      ])
     ] : [])
   ]
-  for (const candidate of candidates) {
+  const available: string[] = []
+  for (const candidate of new Set(candidates)) {
     if (!isAbsolute(candidate)) continue
     const info = await stat(candidate).catch(() => null)
-    if (info?.isFile() && await access(candidate, constants.X_OK).then(() => true, () => false)) return candidate
+    if (info?.isFile() && await access(candidate, constants.X_OK).then(() => true, () => false)) available.push(candidate)
   }
-  return null
+  return available
 }
 
 export function managedCodex(options: {
@@ -77,54 +80,71 @@ export function managedCodex(options: {
     message = null
     account = 'unknown'
     try {
-      const binary = await findCodexBinary(options.binary)
+      const candidates = await findCodexBinaries(options.binary)
       if (disposed) return
-      if (!binary) {
+      if (!candidates.length) {
         state = 'missing-cli'
-        message = 'Install the Codex CLI or ChatGPT Desktop, then try again.'
+        message = options.binary
+          ? 'The configured Codex executable is missing or cannot be run. Check the executable path.'
+          : 'Install the Codex CLI or ChatGPT Desktop, then try again.'
         return
       }
       await Promise.all([options.home, options.workspace].map((path) => mkdir(path, { recursive: true, mode: 0o700 })))
       if (disposed) return
-      const session: ReturnType<typeof codexLive> = codexLive(async (receive, disconnected) => {
-        const connection = await connectOwnedAppServer(binary, options.home, options.workspace, (event) => {
-          receive(event)
-          if (event.method === 'account/login/completed') {
-            const completed = loginCompleted.safeParse(event.params)
-            if (completed.success && completed.data.loginId === loginId) {
-              loginId = undefined
-              message = completed.data.success ? null : 'Sign-in did not complete. You can try again.'
+      let failure: unknown
+      for (const binary of candidates) {
+        const session: ReturnType<typeof codexLive> = codexLive(async (receive, disconnected) =>
+          connectOwnedAppServer(binary, options.home, options.workspace, (event) => {
+            receive(event)
+            if (event.method === 'account/login/completed') {
+              const completed = loginCompleted.safeParse(event.params)
+              if (completed.success && completed.data.loginId === loginId) {
+                loginId = undefined
+                message = completed.data.success ? null : 'Sign-in did not complete. You can try again.'
+                void readAccount()
+              }
+            } else if (event.method === 'account/updated') {
               void readAccount()
             }
-          } else if (event.method === 'account/updated') {
-            void readAccount()
-          }
-        }, () => {
-          disconnected()
-          if (live === session && state === 'running') {
-            state = 'failed'
-            account = 'unknown'
-            loginId = undefined
-            message = 'The Codex App Server stopped unexpectedly. Start it again to reconnect.'
-            live = undefined
-            void session.close()
-          }
-        })
-        return connection
-      }, options.isArchived)
-      live = session
-      await session.connect()
-      if (disposed || live !== session) return
-      state = 'running'
-      options.remember(true)
-      await readAccount()
-    } catch {
+          }, () => {
+            disconnected()
+            if (live === session && state === 'running') {
+              state = 'failed'
+              account = 'unknown'
+              loginId = undefined
+              message = 'The Codex App Server stopped unexpectedly. Start it again to reconnect.'
+              live = undefined
+              void session.close()
+            }
+          }), options.isArchived)
+        live = session
+        try {
+          await session.connect()
+        } catch (error) {
+          failure = error
+          if (live === session) live = undefined
+          await session.close()
+          if (disposed) return
+          continue
+        }
+        if (disposed || live !== session) return
+        state = 'running'
+        options.remember(true)
+        await readAccount()
+        return
+      }
+      throw failure
+    } catch (error) {
       const failed = live
       live = undefined
       await failed?.close()
       if (disposed) return
       state = 'failed'
-      message = 'Could not start the Codex App Server. Check that your Codex installation is up to date.'
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      message = error instanceof AppServerStartupError ? error.message
+        : code && ['EACCES', 'EPERM', 'ENOTDIR', 'EEXIST', 'EROFS'].includes(code)
+          ? 'Workbench could not create or write to its private Codex profile. Check your Workbench profile permissions.'
+          : 'Workbench could not start the private Codex App Server. Try starting it again.'
     }
   }
 

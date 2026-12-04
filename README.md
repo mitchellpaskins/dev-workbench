@@ -71,6 +71,9 @@ Run Ollama with a local text model, then choose **Chats → New Ollama chat**. [
 
 ## Live Codex chat
 
+Choose **Chats → New Codex chat** to start an in-app chat. On first use, Workbench helps you start its private Codex server and complete sign-in. Once connected, choose **New Codex chat** again to open the live composer.
+
+
 Open **Settings → Codex App Server → Start Codex server**. Workbench finds an installed Codex CLI or the CLI bundled with ChatGPT Desktop on macOS. If prompted, choose **Sign in with ChatGPT** and finish in your browser. Workbench runs the server privately, keeps a separate Codex profile in Workbench’s app data, and starts the server again when you reopen the app. **Stop Codex server** also turns off automatic start.
 
 If you already run a shared server, continue launching Workbench with `WORKBENCH_CODEX_APP_SERVER`. That explicit localhost endpoint takes precedence over the private server. Chats stay with the Codex profile used to create them. The shared-server WebSocket transport is experimental. [OpenAI Docs for App Server](https://learn.chatgpt.com/docs/app-server)
@@ -118,6 +121,10 @@ Use **Choose a prompt** on a linked chat, select a saved template, then click **
 ## GitHub activity
 
 Connect the account signed in to GitHub CLI to see pull requests and review requests in Mission Control. [GitHub setup](docs/github-integration.md)
+
+## Apple Mail and Calendar on a Mac
+
+In Mission Control, use the accounts already synced to Apple Mail and Apple Calendar. [Mac setup](docs/mac-office.md)
 
 ## Gmail and Google Calendar
 

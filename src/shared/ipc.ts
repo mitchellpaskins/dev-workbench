@@ -10,6 +10,7 @@ import type { ProjectReply, ProjectRequest } from './projects'
 import type { WorkspaceBackupAction, WorkspaceBackupReply } from './workspace-backup'
 import type { AiChatAction, AiChatReply } from './ai-chat'
 import type { GitHubRequest, GitHubSnapshot } from './github'
+import type { MacOfficeAction, MacOfficeReply } from './mac-office'
 import type { GoogleInboxRequest, GoogleInboxSnapshot } from './google-inbox'
 import type { GoogleCalendarRequest, GoogleCalendarSnapshot } from './google-calendar'
 import type { MissionRequest, MissionSnapshot } from './mission'
@@ -28,6 +29,7 @@ export const snapshotRequest = z.tuple([])
 export const snapshotSchema = z.strictObject({
   product: z.enum(['workbench', 'study']),
   mode: z.enum(['local', 'demo']),
+  macOffice: z.boolean().optional(),
   workItems: z.array(workItem),
   preferences,
   asana: serviceStatus.extend({ tasks: z.array(asanaTask) }),
@@ -100,6 +102,7 @@ export interface WorkbenchBridge {
   workspaceBackup(action: WorkspaceBackupAction): Promise<WorkspaceBackupReply>
   aiChat(request: AiChatAction): Promise<AiChatReply>
   github(request: GitHubRequest): Promise<GitHubSnapshot>
+  macOffice(request: MacOfficeAction): Promise<MacOfficeReply>
   googleInbox(request: GoogleInboxRequest): Promise<GoogleInboxSnapshot>
   googleCalendar(request: GoogleCalendarRequest): Promise<GoogleCalendarSnapshot>
   mission(request: MissionRequest): Promise<MissionSnapshot>

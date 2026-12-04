@@ -12,6 +12,7 @@ import { projectChannel, projectReply } from '../shared/projects'
 import { workspaceBackupChannel, workspaceBackupReply } from '../shared/workspace-backup'
 import { aiChatChannel, aiChatReply } from '../shared/ai-chat'
 import { githubChannel, githubSnapshot } from '../shared/github'
+import { macOfficeChannel, macOfficeReply } from '../shared/mac-office'
 import { googleInboxChannel, googleInboxSnapshot } from '../shared/google-inbox'
 import { googleCalendarChannel, googleCalendarSnapshot } from '../shared/google-calendar'
 import { missionChannel, missionSnapshot } from '../shared/mission'
@@ -34,6 +35,9 @@ const bridge: WorkbenchBridge = {
   },
   async github(request) {
     return githubSnapshot.parse(await ipcRenderer.invoke(githubChannel, request))
+  },
+  async macOffice(request) {
+    return macOfficeReply.parse(await ipcRenderer.invoke(macOfficeChannel, request))
   },
   async googleInbox(request) {
     return googleInboxSnapshot.parse(await ipcRenderer.invoke(googleInboxChannel, request))

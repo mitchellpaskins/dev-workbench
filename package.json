@@ -10,9 +10,9 @@
   },
   "scripts": {
     "install:electron": "install-electron",
-    "dev": "npm run install:electron && electron-vite dev",
+    "dev": "npm run install:electron && node tools/build-macos-calendar.ts && electron-vite dev",
     "demo": "npm run install:electron && electron-vite dev --mode demo",
-    "build": "electron-vite build",
+    "build": "node tools/build-macos-calendar.ts && electron-vite build",
     "start": "npm run install:electron && electron-vite preview",
     "start:study": "npm run install:electron && electron-vite preview -- --study",
     "package:apps": "npm run build && node tools/package-apps.ts",

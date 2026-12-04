@@ -51,6 +51,10 @@ Asana tokens are validated against the account before main saves them. The nativ
 
 A separate versioned `asana.sqlite` database holds connection metadata, selected workspaces and cached incomplete assigned-task summaries and parent references. Successful full refreshes replace the cache in a transaction. A failed page leaves the previous snapshot available. A connection change invalidates work in flight, and local writes check the connection revision before updating cached rows. Descriptions, comments and incomplete child lists are read on demand from Asana. See [Asana integration](asana-integration.md).
 
+## macOS Mail and Calendar boundaries
+
+Workbench uses an opt-in Apple Mail script and a dedicated EventKit helper on macOS. Main lists available sources after the user requests discovery and reads only the selection. Inbox writes check the account, the scoped Mail message ID and its internet message ID, and read back the result. The calendar helper returns upcoming event summaries and invitation status. Workbench opens Apple Calendar for invitation responses. The renderer uses validated IPC and never receives an arbitrary AppleScript or helper invocation capability.
+
 ## Google boundaries
 
 Google Calendar and Gmail use a Google Cloud Desktop registration, browser OAuth with PKCE, and a state-checked loopback callback in main. Safe Storage holds separate credentials for each widget. Calendar starts with read-only event access. Enabling invitation responses requires explicit consent and the same Google account.

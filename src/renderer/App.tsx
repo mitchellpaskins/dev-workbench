@@ -5,7 +5,7 @@ import { asanaRef, type AsanaRef } from '../shared/asana'
 import { AsanaTasks } from './features/asana/Tasks'
 import type { WorkbenchSnapshot } from '../shared/ipc'
 import { CodexCatalogue, LiveChatList, type CatalogueFocus } from './features/codex/Catalogue'
-import { LiveChatWorkspace, useLiveStatuses } from './features/codex/LiveChat'
+import { LiveChatButton, LiveChatWorkspace, useLiveStatuses } from './features/codex/LiveChat'
 import { localCodexThreadId } from '../shared/codex-tracking'
 import { useCodexWatches, useLinkedCodexActivity } from './features/codex/tracking'
 import { Archive } from './features/organisation/Archive'
@@ -13,7 +13,7 @@ import { PrioritySections } from './features/organisation/Sections'
 import { refKey, sourceRef, useOrganisation, workPriorityRef, workRef } from './features/organisation/organisation'
 import { PromptLibrary } from './features/prompts/Library'
 import { Settings } from './features/settings/Settings'
-import { useCodexServer } from './features/settings/CodexServer'
+import { CodexServerSettings, useCodexServer } from './features/settings/CodexServer'
 import { Splitter, type WidthPreference } from './features/settings/Splitter'
 import { workActivity, WorkActivityDots, workActivityStatuses } from './features/work-items/activity'
 import { Detail } from './features/work-items/Detail'
@@ -106,6 +106,7 @@ export function App() {
   const [asanaFocus, setAsanaFocus] = useState<AsanaRef | null>(null)
   const [codexFocus, setCodexFocus] = useState<CatalogueFocus>({ key: '' })
   const [palette, setPalette] = useState(false)
+  const [showCodexSetup, setShowCodexSetup] = useState(false)
   const mission = useMission()
   const { today, through } = useDeadlineWindow()
   const [editor, setEditor] = useState<{ item: WorkItem | null } | null>(null)
@@ -161,6 +162,16 @@ export function App() {
   const trackedLinks = useLinkedCodexActivity(Boolean(trackingEnabled && hasLocalLinks))
   const linkedActivity = new Map(trackingEnabled ? trackedLinks.data?.map((entry) => [entry.id, entry]) : [])
   const liveEnabled = snapshot?.codex.capabilities.events === 'available'
+  const canCreateCodexChat = liveEnabled && !(codexServer.status?.state === 'running'
+    && ['signed-out', 'unknown'].includes(codexServer.status.account))
+
+  function setupCodexChat() {
+    show('conversations')
+    setShowCodexSetup(true)
+    if (!codexServer.status || ['stopped', 'failed', 'missing-cli'].includes(codexServer.status.state)) {
+      codexServer.command('start')
+    }
+  }
   const live = useLiveStatuses(liveEnabled)
   const runtime = liveEnabled ? live.data ?? [] : []
   const liveActivity = new Map(runtime.map((entry) => [entry.id, entry]))
@@ -357,7 +368,7 @@ export function App() {
         show('asana')
       }}
       browseCodex={openConversation} watches={watches} linkedActivity={linkedActivity} liveActivity={liveActivity}
-      githubRows={github.feed.data?.rows} openPullRequest={(ref) => github.actions.mutate({ action: 'open', ref })}
+      setupCodexChat={setupCodexChat} canCreateCodexChat={Boolean(canCreateCodexChat)} githubRows={github.feed.data?.rows} openPullRequest={(ref) => github.actions.mutate({ action: 'open', ref })}
       onUpdated={(item) => updateItems(item.id, item)} /> : <div className="empty">
       <h2>{activeItems.length ? 'No matching work items' : snapshot.workItems.length ? 'No active work items' : 'No work items yet'}</h2>
       <p>{activeItems.length ? 'Try a different search or filter.' : snapshot.workItems.length
@@ -447,6 +458,10 @@ export function App() {
               {snapshot && view === 'work-items' && <button type="button" className="action primary" onClick={() => setEditor({ item: null })}>
                 <span aria-hidden="true">+</span> New work item
               </button>}
+              {snapshot?.mode === 'local' && current?.key === 'conversations' && (canCreateCodexChat
+                ? <LiveChatButton primary />
+                : <button type="button" className="action primary" aria-expanded={showCodexSetup}
+                  onClick={setupCodexChat}>New Codex chat</button>)}
               {snapshot && <button type="button" className="action" aria-expanded={preferences.missionOpen}
                 disabled={preferenceMutation.isPending}
                 aria-controls={preferences.missionOpen ? 'mission-control' : undefined}
@@ -455,6 +470,10 @@ export function App() {
                 onClick={() => setPalette(true)}>⌕</button>
             </div>
           </header>
+          {current?.key === 'conversations' && showCodexSetup && !canCreateCodexChat && <div className="settings codex-setup">
+            <CodexServerSettings {...codexServer} />
+            <button type="button" className="action" onClick={() => setShowCodexSetup(false)}>Close Codex setup</button>
+          </div>}
           {isPending && <p className="empty" role="status">Loading workspace…</p>}
           {isError && <div className="empty" role="alert">
             <p>Could not load the workspace.</p><button className="action" onClick={() => void refetch()}>Retry</button>
@@ -503,7 +522,7 @@ export function App() {
             preview={(width) => previewWidth('missionWidth', width)} commit={(width) => commitWidth('missionWidth', width)} />}
           <MissionControl widgets={mission.query.data?.widgets ?? defaultWidgets} entries={outstanding} running={running}
             deadlines={deadlines} connections={visibleProviders.map(({ key, name }) => ({ name, status: snapshot?.[key] }))}
-            sources={{ attention: codexFeed, live: liveFeed, overview: overviewFeed }} hasAsana={product.asana} hasGoogle={product.google}
+            sources={{ attention: codexFeed, live: liveFeed, overview: overviewFeed }} hasAsana={product.asana} hasGoogle={product.google} hasMacOffice={Boolean(snapshot?.macOffice)}
             github={product.github && snapshot?.mode === 'local' ? github : null}
             pending={mission.query.isPending || mission.actions.isPending} error={missionError}
             change={(widgets) => mission.actions.mutate({ action: 'configure', widgets })}

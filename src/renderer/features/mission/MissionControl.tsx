@@ -1,19 +1,18 @@
 import { useState, type ReactNode } from 'react'
-import { GoogleCalendar } from './GoogleCalendar'
-import { GmailInbox } from './GmailInbox'
+import { OfficeWidget } from './MacOffice'
 import { GitHubActivity, type useGitHub } from './GitHubActivity'
 import type { WidgetId, WidgetSettings } from '../../../shared/mission'
 import type { ChatTarget } from '../../navigation'
 import { attentionDate, deadlineDate, type AttentionEntry, type AttentionTarget, type Deadline } from './attention'
 
 const widgetNames: Record<WidgetId, string> = {
-  attention: 'Needs Attention', running: 'Running chats', deadlines: 'Asana deadlines', connections: 'Connections', calendar: 'Google Calendar', inbox: 'Gmail inbox', github: 'GitHub activity'
+  attention: 'Needs Attention', running: 'Running chats', deadlines: 'Asana deadlines', connections: 'Connections', calendar: 'Calendar', inbox: 'Inbox', github: 'GitHub activity'
 }
 
 type FeedState = { loading: boolean; error: boolean; refresh: () => void }
 type Navigate = (target: AttentionTarget) => void
 
-export function MissionControl({ widgets, entries, running, deadlines, connections, sources, hasAsana, hasGoogle, github, pending, error,
+export function MissionControl({ widgets, entries, running, deadlines, connections, sources, hasAsana, hasGoogle, hasMacOffice, github, pending, error,
   change, openAttention, openTarget, close }: {
   widgets: WidgetSettings
   entries: AttentionEntry[]
@@ -23,6 +22,7 @@ export function MissionControl({ widgets, entries, running, deadlines, connectio
   sources: { attention: FeedState; live: FeedState; overview: FeedState }
   hasAsana: boolean
   hasGoogle: boolean
+  hasMacOffice: boolean
   github: ReturnType<typeof useGitHub> | null
   pending: boolean
   error: string | null
@@ -51,8 +51,8 @@ export function MissionControl({ widgets, entries, running, deadlines, connectio
   }
 
   const bodies: Record<WidgetId, ReactNode> = {
-    calendar: <GoogleCalendar />,
-    inbox: <GmailInbox />,
+    calendar: <OfficeWidget service="calendar" macAvailable={hasMacOffice} />,
+    inbox: <OfficeWidget service="mail" macAvailable={hasMacOffice} />,
     github: github && <GitHubActivity source={github} />,
     attention: <><FeedNotice feed={sources.attention} cached={entries.some(({ source }) => source !== 'asana')} label="chat activity" />
       {hasAsana && sources.overview.error && <FeedNotice feed={sources.overview} cached={deadlines.length > 0} label="Asana deadlines" />}

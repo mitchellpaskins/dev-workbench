@@ -25,7 +25,7 @@ const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', 
 const activityDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 const formatDue = (iso: string) => date.format(new Date(iso))
 
-export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches, linkedActivity, liveActivity, onUpdated, project, openProject, githubRows, openPullRequest }: {
+export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches, linkedActivity, liveActivity, onUpdated, project, openProject, githubRows, openPullRequest, setupCodexChat, canCreateCodexChat }: {
   item: WorkItem; snapshot: WorkbenchSnapshot; edit: () => void; manageAsana: (ref: AsanaRef) => void
   browseCodex: (ref: ExternalRef) => void; watches: CodexWatch[]
   onUpdated: (item: WorkItem) => void
@@ -33,6 +33,8 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
   liveActivity: Map<string, LiveRuntime>
   project?: Project
   openProject: (project: Project) => void
+  setupCodexChat: () => void
+  canCreateCodexChat: boolean
   githubRows?: GitHubRow[]
   openPullRequest: (ref: GitHubRef) => void
 }) {
@@ -84,8 +86,10 @@ export function Detail({ item, snapshot, edit, manageAsana, browseCodex, watches
       </details>}
       <details open>
         <summary>Codex conversations <span className="count">{conversations.length}</span></summary>
-        {liveEnabled && <LiveChatButton work={item} onUpdated={onUpdated} targets={liveTargets} />}
-        {liveEnabled && !item.repository && <LiveChatButton work={item} onUpdated={onUpdated} targets={liveTargets} chooseWorktree />}
+        {canCreateCodexChat && <LiveChatButton work={item} onUpdated={onUpdated} targets={liveTargets} />}
+        {canCreateCodexChat && !item.repository && <LiveChatButton work={item} onUpdated={onUpdated} targets={liveTargets} chooseWorktree />}
+        {snapshot.mode === 'local' && !canCreateCodexChat && <button type="button" className="action"
+          onClick={setupCodexChat}>Set up Workbench chat</button>}
         {conversations.length ? (
           <ul>{conversations.map(({ link, data, watch, archived, activity }) => (
             <li key={JSON.stringify([link.scope, link.id])}>

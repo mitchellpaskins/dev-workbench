@@ -13,6 +13,7 @@ import { projectArgs, projectChannel, projectReply } from '../../shared/projects
 import { workspaceBackupArgs, workspaceBackupChannel, workspaceBackupReply } from '../../shared/workspace-backup'
 import { aiChatArgs, aiChatChannel, aiChatReply } from '../../shared/ai-chat'
 import { githubArgs, githubChannel, githubSnapshot } from '../../shared/github'
+import { macOfficeArgs, macOfficeChannel, macOfficeReply } from '../../shared/mac-office'
 import { googleInboxArgs, googleInboxChannel, googleInboxSnapshot } from '../../shared/google-inbox'
 import { googleCalendarArgs, googleCalendarChannel, googleCalendarSnapshot } from '../../shared/google-calendar'
 import { missionArgs, missionChannel, missionSnapshot } from '../../shared/mission'
@@ -37,7 +38,7 @@ export function registerWorkspace(
   store: WorkspaceStore,
   overview: () => Promise<WorkbenchSnapshot>,
   checklistCommand: (owner: ChecklistOwner) => string | null,
-  services: Pick<WorkbenchBridge, 'projects' | 'codexHistory' | 'codexIngest' | 'codexLive' | 'codexTransfer' | 'codexServer' | 'codexSend' | 'codexHandoff' | 'codexTracking' | 'copyCodexText' | 'asana' | 'googleCalendar' | 'googleInbox' | 'github' | 'aiChat' | 'workspaceBackup'>
+  services: Pick<WorkbenchBridge, 'projects' | 'codexHistory' | 'codexIngest' | 'codexLive' | 'codexTransfer' | 'codexServer' | 'codexSend' | 'codexHandoff' | 'codexTracking' | 'copyCodexText' | 'asana' | 'googleCalendar' | 'googleInbox' | 'github' | 'aiChat' | 'workspaceBackup' | 'macOffice'>
 ) {
   function handle<Args extends unknown[], Result>(
     channel: string,
@@ -68,6 +69,7 @@ export function registerWorkspace(
   handle(workspaceBackupChannel, workspaceBackupArgs, workspaceBackupReply, services.workspaceBackup)
   handle(aiChatChannel, aiChatArgs, aiChatReply, services.aiChat)
   handle(githubChannel, githubArgs, githubSnapshot, services.github)
+  handle(macOfficeChannel, macOfficeArgs, macOfficeReply, services.macOffice)
   handle(googleInboxChannel, googleInboxArgs, googleInboxSnapshot, services.googleInbox)
   handle(googleCalendarChannel, googleCalendarArgs, googleCalendarSnapshot, services.googleCalendar)
   handle(missionChannel, missionArgs, missionSnapshot, store.mission)

@@ -16,6 +16,8 @@ import { openAsanaStore } from './database/asana'
 import { openWorkItems } from './database/work-items'
 import { asanaTokenVault, promptForAsanaToken } from './integrations/asana/credentials'
 import { asanaService, unavailableAsana } from './integrations/asana/service'
+import { appleCalendar, appleMail, openMacOfficeApp } from './integrations/macos/adapters'
+import { macOffice, macOfficeSettings, unavailableMacOffice } from './integrations/macos/office'
 import { githubService, githubSettingsFile, unavailableGitHub } from './integrations/github/service'
 import { credentialVault } from './integrations/credential-vault'
 import { GoogleError, readGoogleRegistration } from './integrations/google/auth'
@@ -156,6 +158,15 @@ app.whenReady().then(async () => {
     store: githubSettingsFile(join(workspaceRoot, 'github-activity.json')),
     openExternal: (url) => shell.openExternal(url)
   }) : async () => unavailableGitHub()
+  const hasMacOffice = mode === 'local' && product.google && process.platform === 'darwin'
+  const calendarDirectory = app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'out', 'macos-calendar')
+  const macOfficeCommand = hasMacOffice ? macOffice({
+    store: macOfficeSettings(join(profilePath, 'mac-office.json')),
+    calendar: appleCalendar(join(calendarDirectory, 'Workbench Calendar.app', 'Contents', 'MacOS', 'WorkbenchCalendar')),
+    mail: appleMail(),
+    openApp: openMacOfficeApp,
+    openWeb: (url) => shell.openExternal(url)
+  }) : unavailableMacOffice
   async function pickGoogleRegistration() {
     if (!window) return null
     const result = await dialog.showOpenDialog(window, {
@@ -316,6 +327,7 @@ app.whenReady().then(async () => {
       codex: desktop().adapter(preferences.codexReadLocal, activeCodex().configured)
     }
     return readOverview(mode, db, adapters, preferences, product.id)
+      .then((snapshot) => ({ ...snapshot, macOffice: hasMacOffice }))
   }, ({ kind, scope, id }) => {
     if (mode === 'demo') return null
     const windows = process.platform === 'win32'
@@ -530,6 +542,7 @@ app.whenReady().then(async () => {
     workspaceBackup,
     aiChat: generalChats?.command ?? unavailableAiChat,
     github,
+    macOffice: macOfficeCommand,
     googleCalendar: googleCalendar.command,
     googleInbox: googleInbox.command,
     asana: asana.command
