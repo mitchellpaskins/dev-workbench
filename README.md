@@ -94,7 +94,7 @@ CODEX_HOME="$HOME/.codex-workbench" WORKBENCH_CODEX_APP_SERVER=ws://127.0.0.1:45
 
 Under **Work Items → Codex conversations**, choose **New Codex chat** to start and link a chat, or **Open live chat** beside a linked chat. The **Chats** rail button also lets you start or open chats. A live Codex chat uses one workspace tab regardless of where you opened it. Change tabs while a turn runs and return to the same draft, approvals and queued message. Replies and tool activity update during the run. You can steer or stop a turn, answer questions, and respond to command and file-change approvals. Reopen a linked chat after restarting Workbench to read history and continue on the configured server. Approval availability after reconnect depends on the server.
 
-In the composer, choose a **Model** and **Reasoning effort** from the options offered by the chat’s server. Changes take effect when you send a new turn and become that chat’s defaults. Use **Attach images…** for PNG, JPEG or WebP, up to eight images totalling 20 MB. **Reference files…** inserts workspace-relative paths into your draft for Codex to read as needed. Drafts and attachments stay with their chat when you switch chats during the Workbench session.
+Press **Enter** to send a chat message and **Shift+Enter** to insert a new line. In the Codex composer, choose a **Model** and **Reasoning effort** from the options offered by the chat’s server. Changes take effect when you send a new turn and become that chat’s defaults. Use **Attach images…** for PNG, JPEG or WebP, up to eight images totalling 20 MB. **Reference files…** inserts workspace-relative paths into your draft for Codex to read as needed. Drafts and attachments stay with their chat when you switch chats during the Workbench session.
 
 A new chat from an Asana-linked work item starts with that task or subtask’s ID in the editable draft. For custom Codex skills, add a `SKILL.md` under `~/.agents/skills/<skill-name>/` for your user or `.agents/skills/<skill-name>/` in the chat’s repository. [Codex skills setup](https://learn.chatgpt.com/docs/build-skills)
 
@@ -109,6 +109,10 @@ When a work item has a Git checkout, **New Codex chat** lets you use that checko
 Use **Isolated worktree → Remove clean worktree** when the chat is idle. Workbench refuses to remove a checkout containing changes, untracked or ignored files, or a detached HEAD. Git keeps the branch and its commits. Workbench retains a checkout if chat creation cannot be confirmed and shows the directory so you can recover it.
 
 The **Codex conversations** catalogue also supports standalone live chats and **Open by link**. Enable local discovery in Settings to browse recent saved chats.
+
+### Workbench panel in Codex Desktop
+
+The local Workbench plugin previews a sample **Review** prompt in a Codex conversation panel and can ask the host to send it in that chat. It requires no Workbench-managed Codex server. [Install and test the panel](docs/codex-panel.md)
 
 ### Continue in Codex Desktop
 

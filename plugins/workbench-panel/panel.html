@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workbench</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 16px; font: 14px/1.45 system-ui, sans-serif; color: var(--color-text-primary, CanvasText); background: var(--color-background-primary, Canvas); }
+    main { display: grid; gap: 12px; justify-items: start; }
+    h1, p { margin: 0; }
+    h1 { font-size: 17px; font-weight: 650; }
+    .muted { color: var(--color-text-secondary, GrayText); }
+    #prompt { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--color-border-secondary, GrayText); border-radius: 8px; background: var(--color-background-secondary, Canvas); }
+    button { border: 0; border-radius: 8px; padding: 7px 12px; color: var(--color-text-inverse, Canvas); background: var(--color-text-primary, CanvasText); font: inherit; font-weight: 600; cursor: var(--cursor-interaction, pointer); }
+    button:disabled { opacity: .55; cursor: default; }
+    button:focus-visible { outline: 2px solid var(--color-text-primary, CanvasText); outline-offset: 3px; }
+    #status:empty { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Workbench</h1>
+    <p class="muted">Sample prompt for this chat</p>
+    <p id="prompt"></p>
+    <button id="review" type="button" disabled>Send review prompt</button>
+    <p id="status" class="muted" role="status">Connecting to this conversation…</p>
+  </main>
+  <!-- PANEL_SCRIPT -->
+</body>
+</html>

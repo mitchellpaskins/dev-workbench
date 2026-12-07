@@ -52,7 +52,7 @@ test('uses an Ollama model and resumes the standalone chat from the catalogue', 
     await workspace.getByRole('combobox', { name: 'Model', exact: true }).selectOption('second:local')
     await workspace.getByRole('checkbox', { name: 'Include recent messages' }).uncheck()
     await workspace.getByRole('textbox', { name: 'Message', exact: true }).fill('No repository needed')
-    await workspace.getByRole('button', { name: 'Send message' }).click()
+    await workspace.getByRole('textbox', { name: 'Message', exact: true }).press('Enter')
     await expect(workspace.getByText('Fixture response')).toBeVisible()
     expect(await app.evaluate(() => Reflect.get(globalThis, 'ollamaFixtureRequest'))).toEqual({
       action: 'send', id, model: 'second:local', prompt: 'No repository needed', includeHistory: false

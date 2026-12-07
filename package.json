@@ -13,6 +13,7 @@
     "dev": "npm run install:electron && node tools/build-macos-calendar.ts && electron-vite dev",
     "demo": "npm run install:electron && electron-vite dev --mode demo",
     "build": "node tools/build-macos-calendar.ts && electron-vite build",
+    "build:codex-panel": "node tools/build-codex-panel.ts",
     "start": "npm run install:electron && electron-vite preview",
     "start:study": "npm run install:electron && electron-vite preview -- --study",
     "package:apps": "npm run build && node tools/package-apps.ts",
@@ -33,6 +34,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@openai/mcp-extensions": "^0.2.1",
     "@playwright/test": "^1.59.0",
     "@types/node": "^24.10.0",
     "@types/react": "^19.2.0",

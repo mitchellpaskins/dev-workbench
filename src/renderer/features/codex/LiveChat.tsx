@@ -14,6 +14,7 @@ import { ContinueDesktop } from './ContinueDesktop'
 import { CheckoutPicker, useChatWorktree, WorktreeDetails, worktreeMessages } from './ChatWorktree'
 import type { WorktreeChoice } from '../../../shared/codex-worktree'
 import { activeKey, useNavigation, type ChatTab, type ChatTarget } from '../../navigation'
+import { sendChatOnEnter } from '../../chat-input'
 
 const liveStatusKey = ['codex-live-statuses']
 type Draft = { text: string; model: string; effort: string; images: LiveImage[]; unconfirmed: boolean }
@@ -401,7 +402,7 @@ function LiveChatPanel({ id, workId, active, find, openFind, closeFind }: {
     {error && <p className="error-text" role="alert">{error}</p>}
     <form className="live-composer" onSubmit={submit}>
       <label>Message Codex<textarea rows={3} value={draft.text} maxLength={16000} disabled={pending}
-        onChange={(event) => changeDraft({ text: event.target.value })} /></label>
+        onKeyDown={sendChatOnEnter} onChange={(event) => changeDraft({ text: event.target.value })} /></label>
       {Boolean(draft.images.length) && <ul className="live-attachments" aria-label="Images to send">
         {draft.images.map((image) => <li className="pill" key={image.id}>
           <span className="wrap-text">{image.name}</span>
@@ -443,7 +444,7 @@ function LiveChatPanel({ id, workId, active, find, openFind, closeFind }: {
           onClick={() => changeDraft({ model: '', effort: '' })}>Use current model settings</button>}
       </div>}
       <div className="button-group">
-        <button type="submit" className="primary action" disabled={!canSubmit}>
+        <button type="submit" className="primary action" disabled={!canSubmit} aria-keyshortcuts="Enter">
           {chat?.running ? 'Steer current turn' : 'Send message'}
         </button>
         {activeTurn && <button type="button" className="action" disabled={!canSubmit || Boolean(chat.queue)}

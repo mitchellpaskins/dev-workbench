@@ -7,6 +7,7 @@ import {
   type AiChatAction, type GeneralChatSummary, type GeneralProvider
 } from '../../../shared/ai-chat'
 import { useNavigation } from '../../navigation'
+import { sendChatOnEnter } from '../../chat-input'
 
 const listKey = ['general-chats'] as const
 const chatKey = (id: string) => [...listKey, id] as const
@@ -162,12 +163,12 @@ export function GeneralChatWorkspace({ id, active }: { id: string; active: boole
           {' '}Include recent messages</label>
       </div>
       <label>Message<textarea ref={input} value={draft} maxLength={maxGeneralPrompt} rows={3}
-        disabled={actions.isPending || confirmRemoval} onChange={(event) => setDraft(event.target.value)} /></label>
+        disabled={actions.isPending || confirmRemoval} onKeyDown={sendChatOnEnter} onChange={(event) => setDraft(event.target.value)} /></label>
       <div className="button-group">
         {chat.running && last && capabilities.capabilities.stop
           ? <button type="button" className="action" disabled={actions.isPending}
               onClick={() => actions.mutate({ action: 'stop', id, turnId: last.id })}>Stop reply</button>
-          : <button type="submit" className="action primary" disabled={!canSend}>Send message</button>}
+          : <button type="submit" className="action primary" disabled={!canSend} aria-keyshortcuts="Enter">Send message</button>}
         {!chat.running && !confirmRemoval && <button type="button" className="action" disabled={actions.isPending}
           onClick={() => setConfirmRemoval(true)}>Remove chat</button>}
       </div>

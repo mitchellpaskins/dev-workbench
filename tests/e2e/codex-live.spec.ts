@@ -128,7 +128,11 @@ test('switches between two linked live chats and responds to the right approval'
     const composer = chat.getByLabel('Message Codex')
     await expect(composer).toHaveValue('Asana task ID: 1002\n\n')
     await composer.fill((await composer.inputValue()) + 'Start the implementation.')
-    await chat.getByRole('button', { name: 'Send message' }).click()
+    await composer.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await composer.press('Shift+Enter')
+    await page.keyboard.insertText('Use the existing flow.')
+    await expect(composer).toHaveValue('Asana task ID: 1002\n\nStart the implementation.\nUse the existing flow.')
+    await composer.press('Enter')
     await expect(chat.getByText('Streamed reply from ' + secondId)).toBeVisible()
     await expect(chat.getByText('echo fixture')).toBeVisible()
     await chat.getByRole('combobox', { name: 'Chat', exact: true }).selectOption(threadId)
@@ -181,7 +185,7 @@ test('switches between two linked live chats and responds to the right approval'
       .filter(({ action }) => ['create', 'send', 'approve', 'queue', 'edit-queue-start', 'edit-queued', 'cancel-queued'].includes(action)))
     expect(mutations).toEqual([
       { action: 'create', work: { id: item.id, updatedAt: item.updatedAt } },
-      { action: 'send', id: secondId, text: 'Asana task ID: 1002\n\nStart the implementation.', model: 'codex-fixture', effort: 'high' },
+      { action: 'send', id: secondId, text: 'Asana task ID: 1002\n\nStart the implementation.\nUse the existing flow.', model: 'codex-fixture', effort: 'high' },
       { action: 'send', id: threadId, text: 'Review the ticket.' },
       { action: 'queue', id: threadId, turnId: 'active-turn', text: 'Afterward, write a summary.' },
       { action: 'edit-queue-start', id: threadId, queueId: '0196893b-d991-741e-96bf-a95291bb9d80' },
